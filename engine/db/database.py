@@ -1,5 +1,5 @@
-"""SQLite access in WAL mode. One shared connection guarded by a lock: every Phase 1
-query is a few rows, so this stays simpler and faster than a pool."""
+"""SQLite access in WAL mode. One shared connection guarded by a lock: queries are
+small and short, so this stays simpler and faster than a pool."""
 from __future__ import annotations
 
 import json
@@ -11,8 +11,17 @@ from typing import Any, Iterator
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
-DEFAULT_SETTINGS: dict[str, Any] = {
-    "ask_before_delete": True,
+def _defaults() -> dict[str, Any]:
+    from core.settings_schema import defaults  # local import: settings_schema imports bootstrap
+
+    return defaults()
+
+
+# Internal (non-UI) settings that still need a default.
+INTERNAL_DEFAULTS: dict[str, Any] = {
+    "worker_slots": [],
+    "guides": {"primary": None, "secondary": None},
+    "budgets": {"total_usd": None, "paused": False, "tags": {}},
 }
 
 
@@ -57,7 +66,11 @@ class Database:
 
     def get_setting(self, key: str) -> Any:
         row = self.query_one("SELECT value_json FROM settings WHERE key = ?", (key,))
-        return json.loads(row["value_json"]) if row else DEFAULT_SETTINGS.get(key)
+        if row:
+            return json.loads(row["value_json"])
+        if key in INTERNAL_DEFAULTS:
+            return json.loads(json.dumps(INTERNAL_DEFAULTS[key]))  # a fresh copy
+        return _defaults().get(key)
 
     def set_setting(self, key: str, value: Any) -> None:
         self.execute(
@@ -67,7 +80,7 @@ class Database:
         )
 
     def settings(self) -> dict[str, Any]:
-        return {key: self.get_setting(key) for key in DEFAULT_SETTINGS}
+        return {key: self.get_setting(key) for key in _defaults()}
 
     def add_audit(self, *, project_id: str | None, tier: str, action: str, target: str | None,
                   decision: str, detail: dict[str, Any] | None = None) -> dict[str, Any]:

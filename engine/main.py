@@ -32,15 +32,23 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 
-from core import auth  # noqa: E402
+from core import auth, bootstrap  # noqa: E402
 from core.approvals import ApprovalBroker  # noqa: E402
+from core.guide import Guide  # noqa: E402
+from core.llm_lifecycle import LlmLifecycle  # noqa: E402
+from core.orchestrator import Orchestrator  # noqa: E402
+from core.settings_schema import SettingError, validate as validate_settings  # noqa: E402
+from core.watchdog import PreferenceTracker, Watchdog  # noqa: E402
+from core.worker_pool import WorkerPool  # noqa: E402
 from core.config import AlreadyRunning, InstanceLock, Paths, resolve_app_root, startup_report  # noqa: E402
 from core.events import EventHub  # noqa: E402
 from core.vault import Cipher, Vault, VaultError, default_cipher  # noqa: E402
+from db.checkpoint import Checkpoints  # noqa: E402
 from db.database import Database  # noqa: E402
+from routes import ai as ai_routes, setup as setup_routes  # noqa: E402
 from workspace.sandbox import PermissionDenied, Quarantine, Sandbox, SandboxError, is_within  # noqa: E402
 
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
 log = logging.getLogger("engine")
 
 
@@ -72,10 +80,6 @@ class CommandIn(BaseModel):
     timeout: float = Field(default=600.0, gt=0, le=3600)
 
 
-class SettingsIn(BaseModel):
-    ask_before_delete: bool | None = None
-
-
 class SecretIn(BaseModel):
     value: str = Field(min_length=1, max_length=16_384)
 
@@ -103,6 +107,82 @@ class Engine:
         self.quarantine = Quarantine(paths.quarantine)
         self.vault = Vault(paths.vault, cipher or default_cipher(paths.data))
         self.report = startup_report(paths)
+        self.llm = LlmLifecycle(
+            server_path=lambda: bootstrap.llama_server_path(paths),
+            model_path=lambda: bootstrap.model_file(paths, self.db.get_setting("llm_url") or bootstrap.DEFAULT_LLM_URL),
+            settings=self.db.settings, log_dir=paths.logs, emit=self.hub.broadcast,
+        )
+        self.watchdog = Watchdog(self.llm)
+        self.pool = WorkerPool(self.db, self.vault, emit=self.hub.broadcast)
+        self.guide = Guide(self.pool, self.db)
+        self.checkpoints = Checkpoints(self.db)
+        self.preferences = PreferenceTracker(self.db)
+        self.orchestrator = Orchestrator(
+            db=self.db, pool=self.pool, guide=self.guide, watchdog=self.watchdog, checkpoints=self.checkpoints,
+            sandbox_for=self.sandbox, emit=self.emit,
+        )
+        self._install_task: asyncio.Task | None = None
+        self._installer: bootstrap.Installer | None = None
+        self._replay_task: asyncio.Task | None = None
+
+    async def emit(self, event: dict[str, Any]) -> None:
+        await self.hub.broadcast(event)
+        if event.get("type") == "task.update" and event.get("status") == "paused" and self.pool.queued():
+            self.schedule_replay()
+
+    # --- setup installer ------------------------------------------------------
+    def install_running(self) -> bool:
+        return self._install_task is not None and not self._install_task.done()
+
+    def start_install(self, ids: list[str]) -> None:
+        self._installer = bootstrap.Installer(self.paths, self.db.settings(), self.hub.broadcast)
+
+        async def run() -> None:
+            results = await self._installer.run(ids)
+            await self.hub.broadcast({"type": "setup.done", "results": results})
+
+        self._install_task = asyncio.create_task(run(), name="setup-install")
+
+    def cancel_install(self) -> bool:
+        if self._installer is None or not self.install_running():
+            return False
+        self._installer.cancel.set()
+        return True
+
+    # --- offline queue replay ----------------------------------------------------
+    def schedule_replay(self) -> None:
+        if self._replay_task is None or self._replay_task.done():
+            self._replay_task = asyncio.create_task(self._replay(), name="offline-replay")
+
+    async def _replay(self) -> None:
+        """Back off (15 s -> 5 min) while providers are unreachable; resume parked tasks once they answer."""
+        delay = 15.0
+        while self.pool.queued():
+            await asyncio.sleep(delay)
+            resumed = False
+            for item in self.pool.queued():
+                try:
+                    reachable = await self.pool.probe(item["slot"])
+                except KeyError:
+                    self.pool.mark_queue(item["id"], status="failed", error="slot removed")
+                    continue
+                if not reachable:
+                    continue
+                self.pool.mark_queue(item["id"], status="done")
+                if item["task_id"]:
+                    task = self.db.query_one("SELECT status FROM tasks WHERE id = ?", (item["task_id"],))
+                    if task and task["status"] == "paused":
+                        self.checkpoints.set_status(item["task_id"], "running")
+                        self.orchestrator.resume(item["task_id"])
+                        resumed = True
+            delay = 15.0 if resumed else min(delay * 2, 300.0)
+
+    def mark_interrupted_tasks(self) -> int:
+        """After a crash or power cut, tasks left mid-flight become 'paused' so the person can resume them."""
+        rows = self.checkpoints.unfinished()
+        for row in rows:
+            self.checkpoints.set_status(row["id"], "paused")
+        return len(rows)
 
     async def audit(self, entry: dict[str, Any]) -> None:
         row = self.db.add_audit(**entry)
@@ -152,12 +232,23 @@ def create_app(
                 await asyncio.sleep(24 * 3600)
 
         purger = asyncio.create_task(purge_daily())
+        interrupted = engine.mark_interrupted_tasks()
+        if interrupted:
+            log.info("%d task(s) were interrupted last time and are paused for resume", interrupted)
+        if engine.pool.queued():
+            engine.schedule_replay()
         if on_ready:
             on_ready()
         try:
             yield
         finally:
             purger.cancel()
+            for task_id in list(engine.orchestrator._running):
+                engine.orchestrator.cancel(task_id)
+            if engine._replay_task:
+                engine._replay_task.cancel()
+            await engine.llm.shutdown()
+            await engine.pool.close()
             engine.db.close()
 
     app = FastAPI(title="AI Orchestrator Engine", version=ENGINE_VERSION, lifespan=lifespan,
@@ -208,9 +299,14 @@ def create_app(
         return engine.db.settings()
 
     @api.put("/settings")
-    async def put_settings(body: SettingsIn) -> dict:
-        if body.ask_before_delete is not None:
-            engine.db.set_setting("ask_before_delete", body.ask_before_delete)
+    async def put_settings(body: dict[str, Any]) -> dict:
+        try:
+            clean = validate_settings(body)
+        except SettingError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        for key, value in clean.items():
+            engine.db.set_setting(key, value)
+        if clean:
             await engine.hub.broadcast({"type": "settings", "settings": engine.db.settings()})
         return engine.db.settings()
 
@@ -303,6 +399,8 @@ def create_app(
     def audit_log(limit: int = 100) -> list[dict]:
         return engine.db.query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (max(1, min(limit, 1000)),))
 
+    setup_routes.register(api, engine)
+    ai_routes.register(api, engine)
     app.include_router(api)
 
     # --- websocket ----------------------------------------------------------

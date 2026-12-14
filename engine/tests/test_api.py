@@ -65,7 +65,7 @@ def test_websocket_auth(client):
     with client.websocket_connect(WS_URL, subprotocols=[WS_PROTOCOL, f"token.{TOKEN}"]) as ws:
         hello = ws.receive_json()
         assert hello["type"] == "hello" and hello["approvals"] == []
-        assert hello["settings"] == {"ask_before_delete": True}
+        assert hello["settings"]["ask_before_delete"] is True
 
 
 def _project(client, folder: Path) -> str:
@@ -136,7 +136,9 @@ def test_denied_delete_via_rest(client, project):
 
 def test_settings_write_and_scan(client, project):
     pid = _project(client, project)
-    assert client.put("/api/settings", headers=H, json={"ask_before_delete": False}).json() == {"ask_before_delete": False}
+    assert client.put("/api/settings", headers=H, json={"ask_before_delete": False}).json()["ask_before_delete"] is False
+    assert client.put("/api/settings", headers=H, json={"llm_ctx_size": 99999}).status_code == 400
+    assert client.put("/api/settings", headers=H, json={"no_such_key": 1}).status_code == 400
     res = client.post(f"/api/projects/{pid}/fs/delete", headers=H, json={"paths": ["README.md"]})
     assert res.status_code == 200  # YELLOW now: no prompt, still quarantined
     scan = client.post(f"/api/projects/{pid}/terminal/scan", headers=H, json={"command": "git push"}).json()
@@ -180,3 +182,52 @@ def test_engine_process_handshake(tmp_path):
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+# --- Phase 2 endpoints ------------------------------------------------------------------
+def test_setup_and_hardware_endpoints(client):
+    state = client.get("/api/setup", headers=H).json()
+    assert {r["id"] for r in state["requirements"]} >= {"llama", "model", "git"}
+    assert state["setup_complete"] is False and state["hardware"]["logical_cores"] >= 1
+    assert client.post("/api/setup/install", headers=H, json={"ids": ["bogus"]}).status_code == 400
+    done = client.post("/api/setup/complete", headers=H).json()
+    assert done["setup_complete"] is True
+    assert client.get("/api/llm", headers=H).json()["running"] is False
+    red = client.post("/api/watchdog/redact", headers=H,
+                      json={"worker": "w", "command": "x", "exit_code": 0,
+                            "output": "OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz1234"}).json()
+    assert "sk-abc" not in red["text"]
+
+
+def test_workers_guides_budgets_and_tasks(client, project):
+    slots = [{"id": "g", "provider": "deepseek", "model": "deepseek-chat", "tier": "frontier", "key_names": ["DS"]},
+             {"id": "w", "provider": "ollama", "model": "qwen2.5-coder", "tier": "local"}]
+    assert client.put("/api/workers", headers=H, json={"slots": [{"provider": "nope", "model": "x"}]}).status_code == 400
+    out = client.put("/api/workers", headers=H, json={"slots": slots}).json()
+    assert [s["id"] for s in out["slots"]] == ["g", "w"] and out["slots"][0]["keys"][0]["stored"] is False
+    assert client.put("/api/guides", headers=H, json={"primary": "zzz"}).status_code == 400
+    assert client.put("/api/guides", headers=H, json={"primary": "g", "secondary": "g"}).status_code == 400
+    assert client.put("/api/guides", headers=H, json={"primary": "g", "secondary": "w"}).json()["guides"] == \
+        {"primary": "g", "secondary": "w"}
+    assert client.put("/api/budgets", headers=H, json={"total_usd": 5, "paused": True}).json()["paused"] is True
+    assert client.put("/api/budgets", headers=H, json={"total_usd": -1}).status_code == 422
+
+    pid = client.post("/api/projects", headers=H, json={"name": "Demo", "root_path": str(project)}).json()["id"]
+    task = client.post(f"/api/projects/{pid}/tasks", headers=H, json={"prompt": "Add a test"}).json()
+    assert task["status"] == "planning"
+    detail = client.get(f"/api/tasks/{task['id']}", headers=H).json()
+    assert detail["task"]["id"] == task["id"]
+    assert client.get("/api/tasks/nope", headers=H).status_code == 404
+    assert client.post(f"/api/tasks/{task['id']}/answer", headers=H,
+                       json={"step_id": "missing", "text": "x"}).status_code == 404
+
+
+def test_rule_capture_endpoints(client, project):
+    pid = client.post("/api/projects", headers=H, json={"name": "Demo", "root_path": str(project)}).json()["id"]
+    assert client.post(f"/api/projects/{pid}/corrections", headers=H, json={"text": "Always use pnpm"}).json() == \
+        {"suggestion": None}
+    sug = client.post(f"/api/projects/{pid}/corrections", headers=H, json={"text": "always use pnpm"}).json()
+    rules = client.post(f"/api/projects/{pid}/rules/accept", headers=H,
+                        json={"signal_id": sug["suggestion"]["signal_id"], "rule": "Use pnpm, not npm"}).json()
+    assert rules["rules"] == ["Use pnpm, not npm"]
+    assert client.get(f"/api/projects/{pid}/rules", headers=H).json()["rules"] == ["Use pnpm, not npm"]

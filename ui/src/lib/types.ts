@@ -89,6 +89,217 @@ export interface QuarantineEntry {
 
 export interface Settings {
   ask_before_delete: boolean;
+  setup_complete: boolean;
+  llm_url: string;
+  llm_sha256: string;
+  llama_variant: "auto" | "cpu" | "vulkan";
+  llm_ctx_size: number;
+  llm_cooldown_seconds: number;
+  llm_gpu_layers: number | null;
+  maker_checker: boolean;
+  command_timeout: number;
+  currency: "USD" | "INR";
+  usd_to_inr: number;
+  pricing_overrides: Record<string, [number, number]>;
+  ponytail_default: string;
+  auto_review: boolean;
+  theme: "dark" | "light";
+  hud_mode: "off" | "pill" | "animated";
+  hud_click_through: boolean;
+  quickbar_hotkey: string;
+  explorer_menu: boolean;
+  rag_chunk_chars: number;
+  [key: string]: unknown;
+}
+
+// --- Phase 2: setup, local AI, workers, tasks -----------------------------------------
+
+export interface Requirement {
+  id: string;
+  label: string;
+  status: "ok" | "missing" | "not_needed" | "error";
+  detail: string;
+  required: boolean;
+}
+
+export interface Hardware {
+  physical_cores: number;
+  logical_cores: number;
+  total_ram_mb: number;
+  available_ram_mb: number;
+  gpus: { name: string; total_mb: number; free_mb: number }[];
+  free_vram_mb: number;
+}
+
+export interface SetupState {
+  requirements: Requirement[];
+  ready: boolean;
+  missing: string[];
+  installing: boolean;
+  setup_complete: boolean;
+  llm_url: string;
+  hardware: Hardware;
+  platform: "windows" | "other";
+}
+
+export interface DownloadProgress {
+  id: string;
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
+  speed_mbps: number;
+  status: string;
+  resumed_from: number;
+  error: string | null;
+}
+
+export interface SetupProgress {
+  id: string;
+  status: string;
+  message: string;
+  download?: DownloadProgress;
+}
+
+export interface LlmStatus {
+  available: boolean;
+  reason: string;
+  running: boolean;
+  refs: number;
+  pid: number | null;
+  port: number | null;
+  unload_pending: boolean;
+  started_count: number;
+  plan: { threads: number; ctx_size: number; gpu_layers: number } | null;
+}
+
+export type SlotTier = "frontier" | "fast" | "local";
+
+export interface Slot {
+  id: string;
+  label: string;
+  provider: string;
+  model: string;
+  base_url: string | null;
+  key_names: string[];
+  tier: SlotTier;
+  budget_usd: number | null;
+  enabled: boolean;
+}
+
+export interface SlotStatus extends Slot {
+  keys: { name: string; stored: boolean; cooling_for: number; rejected: string | null }[];
+  spent_usd: number;
+}
+
+export interface Budgets {
+  total_usd: number | null;
+  paused: boolean;
+  tags: Record<string, number>;
+}
+
+export interface WorkersState {
+  slots: SlotStatus[];
+  guides: { primary: string | null; secondary: string | null };
+  budgets: Budgets;
+  queue: { id: string; task_id: string | null; slot: string; attempts: number; last_error: string }[];
+}
+
+export type ProviderInfo = Record<string, { label: string; base_url: string; needs_key: boolean }>;
+
+export type TaskStatus = "planning" | "running" | "paused" | "awaiting_input" | "completed" | "failed" | "cancelled";
+export type StepStatus = "pending" | "running" | "completed" | "failed" | "awaiting_input" | "skipped" | "escalated";
+
+export interface Task {
+  id: string;
+  project_id: string | null;
+  project_tag: string;
+  prompt: string;
+  status: TaskStatus;
+  primary_guide: string;
+  secondary_guide: string | null;
+  total_tokens: number;
+  total_cost_usd: number;
+  created_at: string;
+  updated_at: string;
+  running?: boolean;
+}
+
+export interface PlanStep {
+  id: string;
+  title: string;
+  kind: string;
+  complexity: "low" | "medium" | "high";
+  depends_on: string[];
+  worker: string;
+  track: string;
+  files: string[];
+  instructions: string;
+}
+
+export interface Plan {
+  summary: string;
+  steps: PlanStep[];
+  parallel: boolean;
+  guide_slot: string;
+}
+
+export interface TaskStep {
+  task_id: string;
+  step_id: string;
+  step_index: number;
+  title: string;
+  kind: string;
+  complexity: string;
+  depends_on: string[];
+  worker_slot: string;
+  status: StepStatus;
+  attempts: number;
+  result: { summary?: string; changed?: string[]; commit?: string | null; diff?: string } | null;
+}
+
+export interface TaskDetail {
+  task: Task;
+  plan: Plan | null;
+  steps: TaskStep[];
+  checkpoints: { id: number; step_index: number; status: string; git_commit_hash: string | null }[];
+}
+
+export interface TaskUpdate {
+  type: "task.update";
+  task_id: string;
+  event: "created" | "plan" | "status" | "step" | "review" | "council";
+  status?: string;
+  step_id?: string;
+  summary?: string;
+  reason?: string;
+  question?: string | null;
+  worker?: string;
+  attempt?: number;
+  diff?: string;
+  task?: Task;
+  plan?: Plan;
+  verdict?: { approve: boolean; issues: string[]; summary?: string; reviewer?: string; skipped?: boolean };
+}
+
+export interface UsageEvent {
+  type: "usage";
+  task_id: string | null;
+  slot: string;
+  role: string;
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  latency_ms: number;
+}
+
+export interface RuleSuggestion {
+  type: "rule.suggestion";
+  project_id: string;
+  signal_id: number;
+  text: string;
+  count: number;
 }
 
 export interface SystemInfo {
@@ -107,4 +318,14 @@ export type ServerMessage =
   | { type: "audit"; entry: AuditEntry }
   | { type: "settings"; settings: Settings }
   | { type: "quarantine.changed" }
-  | { type: "pong" };
+  | { type: "pong" }
+  | ({ type: "setup.progress" } & SetupProgress)
+  | { type: "setup.done"; results: Record<string, string> }
+  | { type: "llm.state"; state: string; status: LlmStatus }
+  | TaskUpdate
+  | UsageEvent
+  | { type: "budget.paused"; reason: string }
+  | { type: "budgets"; budgets: Budgets }
+  | { type: "workers.changed" }
+  | { type: "worker.key"; slot: string; key: string; state: "cooling" | "rejected"; seconds?: number }
+  | RuleSuggestion;

@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from conftest import auto_broker
+from tests.conftest import auto_broker
 from core.tiers import Tier
 from workspace.sandbox import PermissionDenied, Quarantine, Sandbox, SandboxError
 

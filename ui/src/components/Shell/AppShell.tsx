@@ -14,16 +14,31 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cx } from "../ui";
 import { useEngine } from "./EngineProvider";
 
-const NAV = [
-  { label: "Playground", icon: LayoutPanelLeft, phase: null },
-  { label: "Dashboard", icon: Gauge, phase: 4 },
-  { label: "The Board", icon: BarChart3, phase: 4 },
-  { label: "Model Arena", icon: FlaskConical, phase: 4 },
-  { label: "MCP Hub", icon: Boxes, phase: 4 },
-  { label: "Settings", icon: SettingsIcon, phase: 4 },
-] as const;
+export type View = "playground" | "dashboard" | "board" | "arena" | "mcp" | "settings";
 
-export function AppShell({ warnings, children }: { warnings: string[]; children: ReactNode }) {
+/** Views not listed in `enabled` show as dimmed until their phase ships. */
+export const NAV: { id: View; label: string; icon: typeof Gauge; phase: number }[] = [
+  { id: "playground", label: "Playground", icon: LayoutPanelLeft, phase: 1 },
+  { id: "dashboard", label: "Dashboard", icon: Gauge, phase: 4 },
+  { id: "board", label: "The Board", icon: BarChart3, phase: 4 },
+  { id: "arena", label: "Model Arena", icon: FlaskConical, phase: 4 },
+  { id: "mcp", label: "MCP Hub", icon: Boxes, phase: 4 },
+  { id: "settings", label: "Settings", icon: SettingsIcon, phase: 2 },
+];
+
+export function AppShell({
+  warnings,
+  view,
+  enabled,
+  onNavigate,
+  children,
+}: {
+  warnings: string[];
+  view: View;
+  enabled: View[];
+  onNavigate: (v: View) => void;
+  children: ReactNode;
+}) {
   const { client, socket, appRoot, project } = useEngine();
   const [engineWarnings, setEngineWarnings] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState(false);
@@ -43,21 +58,26 @@ export function AppShell({ warnings, children }: { warnings: string[]; children:
         <div className="mb-3 grid size-8 place-items-center rounded-lg bg-gradient-to-br from-accent to-ok text-[13px] font-bold text-white">
           AI
         </div>
-        {NAV.map(({ label, icon: Icon, phase }) => (
-          <button
-            key={label}
-            type="button"
-            disabled={phase !== null}
-            title={phase ? `${label} arrives in Phase ${phase}` : label}
-            aria-label={label}
-            className={cx(
-              "grid size-9 place-items-center rounded-lg transition-colors",
-              phase === null ? "bg-accent/15 text-accent-soft" : "text-faint hover:text-muted disabled:cursor-default",
-            )}
-          >
-            <Icon className="size-[18px]" />
-          </button>
-        ))}
+        {NAV.map(({ id, label, icon: Icon, phase }) => {
+          const on = enabled.includes(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              disabled={!on}
+              title={on ? label : `${label} arrives in Phase ${phase}`}
+              aria-label={label}
+              aria-current={view === id ? "page" : undefined}
+              onClick={() => onNavigate(id)}
+              className={cx(
+                "grid size-9 place-items-center rounded-lg transition-colors",
+                view === id ? "bg-accent/15 text-accent-soft" : on ? "text-muted hover:bg-raised hover:text-fg" : "text-faint/50 disabled:cursor-default",
+              )}
+            >
+              <Icon className="size-[18px]" />
+            </button>
+          );
+        })}
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">

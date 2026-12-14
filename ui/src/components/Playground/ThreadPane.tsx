@@ -7,6 +7,7 @@ import { inTauri, pickFolder } from "../../lib/engine";
 import type { Tier } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, PaneHeader, TierBadge, cx, formatBytes } from "../ui";
+import { TaskCard } from "./TaskCard";
 
 export interface OpenedFile {
   path: string;
@@ -17,7 +18,8 @@ export interface OpenedFile {
 
 interface Entry {
   id: string;
-  role: "user" | "result" | "error" | "info";
+  role: "user" | "result" | "error" | "info" | "task";
+  taskId?: string;
   text: string;
   mono?: boolean;
   tier?: Tier;
@@ -25,6 +27,7 @@ interface Entry {
 }
 
 const HELP = [
+  "<plain text>     plan and do it with the Guiding AI and workers",
   "$ <command>      run a terminal command in the project (scanned first)",
   "/ls [path]       list a folder",
   "/read <path>     open a file in the viewer",
@@ -112,8 +115,11 @@ function ProjectPicker() {
 export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
   const { client, project } = useEngine();
   const [entries, setEntries] = useState<Entry[]>([
-    { id: "welcome", role: "info", text: `Phase 1 workspace. The Guiding AI joins in Phase 2.\n\n${HELP}`, mono: true },
+    { id: "welcome", role: "info", text: `Describe what you want built or changed, or use the tools below.\n\n${HELP}`, mono: true },
   ]);
+  const [tag, setTag] = useState(() => localStorage.getItem("orchestrator.billing-tag") ?? "Personal");
+  const [council, setCouncil] = useState(false);
+  const [review, setReview] = useState<boolean | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ tier: Tier; reason: string } | null>(null);
@@ -178,8 +184,11 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
       });
     } else if (head.startsWith("/help")) {
       push({ role: "info", text: HELP, mono: true });
+    } else if (head.startsWith("/")) {
+      push({ role: "error", text: `Unknown tool ${head.split(/\s+/)[0]}. Type /help for the list.` });
     } else {
-      push({ role: "info", text: "Planning with the Guiding AI arrives in Phase 2. For now, use $ for commands or /help for file tools." });
+      const task = await client.startTask(pid, input, { project_tag: tag.trim() || "Personal", council, maker_checker: review });
+      push({ role: "task", taskId: task.id, text: "" });
     }
   };
 
@@ -223,7 +232,7 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
             className={cx(
               "rounded-xl px-3 py-2.5 text-[13px] leading-relaxed",
               e.role === "user" && "ml-6 bg-accent/12 ring-1 ring-accent/20",
-              e.role === "result" && "bg-card ring-1 ring-line",
+              (e.role === "result" || e.role === "task") && "bg-card ring-1 ring-line",
               e.role === "error" && "bg-danger/8 text-danger ring-1 ring-danger/20",
               e.role === "info" && "text-muted",
             )}
@@ -234,7 +243,11 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
                 {e.meta && <span className="truncate font-mono text-[11px] text-faint">{e.meta}</span>}
               </div>
             )}
-            <div className={cx("selectable break-words whitespace-pre-wrap", e.mono && "font-mono text-[12px]")}>{e.text}</div>
+            {e.role === "task" && e.taskId ? (
+              <TaskCard taskId={e.taskId} onOpenDiff={(path, diff) => onOpen({ path, content: diff, size: diff.length, truncated: false })} />
+            ) : (
+              <div className={cx("selectable break-words whitespace-pre-wrap", e.mono && "font-mono text-[12px]")}>{e.text}</div>
+            )}
           </motion.div>
         ))}
         {busy && (
@@ -245,13 +258,41 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
         <div ref={bottom} />
       </div>
       <div className="border-t border-line p-3">
+        <div className="mb-2 flex items-center gap-3 text-[11.5px] text-faint">
+          <label className="flex items-center gap-1">
+            Tag
+            <input
+              aria-label="Billing tag"
+              className="h-6 w-24 rounded-md border border-line bg-raised px-1.5 text-[11.5px] text-fg outline-none focus:border-accent"
+              value={tag}
+              onChange={(e) => {
+                setTag(e.target.value);
+                localStorage.setItem("orchestrator.billing-tag", e.target.value);
+              }}
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={council} onChange={(e) => setCouncil(e.target.checked)} /> Council
+          </label>
+          <label className="flex items-center gap-1" title="Independent review by a model from another provider">
+            <input
+              type="checkbox"
+              checked={review ?? false}
+              ref={(el) => {
+                if (el) el.indeterminate = review === null;
+              }}
+              onChange={(e) => setReview(e.target.checked)}
+            />
+            Review
+          </label>
+        </div>
         <div className="rounded-xl border border-line bg-raised focus-within:border-accent">
           <textarea
             rows={draft.includes("\n") ? 5 : 2}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
-            placeholder="$ git status   ·   /read src/app.tsx   ·   /help"
+            placeholder="Add a dark mode toggle   ·   $ git status   ·   /help"
             className="block w-full resize-none bg-transparent px-3 pt-2.5 font-mono text-[12.5px] outline-none placeholder:text-faint"
           />
           <div className="flex items-center gap-2 px-2 pb-2">

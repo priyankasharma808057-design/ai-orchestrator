@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useSocket, type SocketStatus } from "../../hooks/useSocket";
 import type { EngineClient } from "../../lib/api";
-import type { Approval, Project, ServerMessage, Settings, Tier } from "../../lib/types";
+import type { Approval, LlmStatus, Project, ServerMessage, SetupProgress, Settings, Tier } from "../../lib/types";
 
 export interface ActivityItem {
   id: string;
@@ -27,6 +27,11 @@ interface EngineState {
   project: Project | null;
   selectProject: (id: string) => void;
   refreshProjects: () => Promise<Project[]>;
+  /** Live install/download progress by requirement id, from setup.progress events. */
+  setupProgress: Record<string, SetupProgress>;
+  llm: LlmStatus | null;
+  /** Subscribe to every engine event (task updates, usage, budgets...). Returns an unsubscribe function. */
+  subscribe: (fn: (msg: ServerMessage) => void) => () => void;
 }
 
 const EngineContext = createContext<EngineState | null>(null);
@@ -48,6 +53,16 @@ export function EngineProvider({ client, appRoot, children }: { client: EngineCl
   const [quarantineVersion, setQuarantineVersion] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(() => localStorage.getItem(ACTIVE_PROJECT_KEY));
+  const [setupProgress, setSetupProgress] = useState<Record<string, SetupProgress>>({});
+  const [llm, setLlm] = useState<LlmStatus | null>(null);
+  const listeners = useRef(new Set<(msg: ServerMessage) => void>());
+
+  const subscribe = useCallback((fn: (msg: ServerMessage) => void) => {
+    listeners.current.add(fn);
+    return () => {
+      listeners.current.delete(fn);
+    };
+  }, []);
 
   const log = useCallback((item: Omit<ActivityItem, "id" | "at">) => {
     setActivity((prev) => [{ ...item, id: crypto.randomUUID(), at: Date.now() }, ...prev].slice(0, MAX_ACTIVITY));
@@ -55,6 +70,13 @@ export function EngineProvider({ client, appRoot, children }: { client: EngineCl
 
   const onMessage = useCallback(
     (msg: ServerMessage) => {
+      for (const fn of listeners.current) {
+        try {
+          fn(msg);
+        } catch {
+          /* a broken listener must not break the socket */
+        }
+      }
       switch (msg.type) {
         case "hello":
           setApprovals(msg.approvals);
@@ -77,6 +99,24 @@ export function EngineProvider({ client, appRoot, children }: { client: EngineCl
           break;
         case "quarantine.changed":
           setQuarantineVersion((v) => v + 1);
+          break;
+        case "setup.progress": {
+          const { type: _t, ...progress } = msg;
+          setSetupProgress((prev) => ({ ...prev, [progress.id]: progress }));
+          break;
+        }
+        case "llm.state":
+          setLlm(msg.status);
+          break;
+        case "budget.paused":
+          log({ tier: "yellow", title: "Spending paused", detail: msg.reason });
+          break;
+        case "worker.key":
+          log({ tier: "yellow", title: `Key ${msg.key} on ${msg.slot} is ${msg.state === "cooling" ? `cooling for ${Math.round(msg.seconds ?? 0)}s` : "rejected"}` });
+          break;
+        case "task.update":
+          if (msg.event === "status" && msg.status)
+            log({ tier: msg.status === "failed" ? "red" : msg.status === "completed" ? "green" : "yellow", title: `Task ${msg.status}`, detail: msg.reason });
           break;
       }
     },
@@ -125,8 +165,11 @@ export function EngineProvider({ client, appRoot, children }: { client: EngineCl
       project,
       selectProject,
       refreshProjects,
+      setupProgress,
+      llm,
+      subscribe,
     }),
-    [client, appRoot, socket, approvals, decide, activity, settings, quarantineVersion, projects, project, selectProject, refreshProjects],
+    [client, appRoot, socket, approvals, decide, activity, settings, quarantineVersion, projects, project, selectProject, refreshProjects, setupProgress, llm, subscribe],
   );
 
   return <EngineContext.Provider value={value}>{children}</EngineContext.Provider>;

@@ -1,10 +1,19 @@
 import type {
+  Budgets,
   CommandResult,
+  Hardware,
+  LlmStatus,
   Project,
+  ProviderInfo,
   QuarantineEntry,
   ScanResult,
+  SetupState,
   Settings,
+  Slot,
   SystemInfo,
+  Task,
+  TaskDetail,
+  WorkersState,
 } from "./types";
 
 export class EngineError extends Error {
@@ -102,4 +111,45 @@ export class EngineClient {
 
   decide = (id: string, decision: "allow" | "deny") =>
     this.request("POST", `/api/approvals/${id}`, { decision });
+
+  // --- setup & local AI ---------------------------------------------------------
+  setup = () => this.request<SetupState>("GET", "/api/setup");
+  install = (ids?: string[]) => this.request<{ started: string[] }>("POST", "/api/setup/install", ids ? { ids } : {});
+  cancelInstall = () => this.request<{ cancelled: boolean }>("POST", "/api/setup/cancel");
+  completeSetup = () => this.request<SetupState>("POST", "/api/setup/complete");
+  hardware = () => this.request<Hardware & { llm_threads: number }>("GET", "/api/hardware");
+  llm = () => this.request<LlmStatus>("GET", "/api/llm");
+  testLlm = () => this.request<{ reply: unknown; usage: { input_tokens: number; output_tokens: number; latency_ms: number }; status: LlmStatus }>("POST", "/api/llm/test");
+  unloadLlm = () => this.request<LlmStatus>("POST", "/api/llm/unload");
+
+  // --- workers, guides, budgets ---------------------------------------------------
+  providers = () => this.request<ProviderInfo>("GET", "/api/providers");
+  workers = () => this.request<WorkersState>("GET", "/api/workers");
+  saveWorkers = (slots: Partial<Slot>[]) => this.request<WorkersState>("PUT", "/api/workers", { slots });
+  saveGuides = (primary: string | null, secondary: string | null) =>
+    this.request<WorkersState>("PUT", "/api/guides", { primary, secondary });
+  saveBudgets = (b: Budgets) => this.request<Budgets>("PUT", "/api/budgets", b);
+  testSlot = (id: string) =>
+    this.request<{ ok: boolean; reply?: string; error?: string; latency_ms?: number }>(
+      "POST",
+      `/api/workers/${encodeURIComponent(id)}/test`,
+    );
+
+  // --- tasks ---------------------------------------------------------------------
+  startTask = (pid: string, prompt: string, opts: { project_tag?: string; council?: boolean; maker_checker?: boolean | null } = {}) =>
+    this.request<Task>("POST", `/api/projects/${pid}/tasks`, { prompt, ...opts });
+  tasks = (pid?: string) => this.request<Task[]>("GET", `/api/tasks${pid ? `?project_id=${pid}` : ""}`);
+  task = (id: string) => this.request<TaskDetail>("GET", `/api/tasks/${id}`);
+  cancelTask = (id: string) => this.request<{ cancelled: boolean }>("POST", `/api/tasks/${id}/cancel`);
+  resumeTask = (id: string) => this.request<{ resumed: boolean }>("POST", `/api/tasks/${id}/resume`);
+  answerTask = (id: string, step_id: string, text: string) =>
+    this.request<{ resumed: boolean }>("POST", `/api/tasks/${id}/answer`, { step_id, text });
+
+  rules = (pid: string) => this.request<{ rules: string[] }>("GET", `/api/projects/${pid}/rules`);
+  acceptRule = (pid: string, signal_id: number, rule?: string) =>
+    this.request<{ rules: string[] }>("POST", `/api/projects/${pid}/rules/accept`, { signal_id, rule });
+  dismissRule = (pid: string, signal_id: number) =>
+    this.request("POST", `/api/projects/${pid}/rules/dismiss`, { signal_id });
+  removeRule = (pid: string, rule: string) =>
+    this.request<{ rules: string[] }>("POST", `/api/projects/${pid}/rules/remove`, { rule });
 }

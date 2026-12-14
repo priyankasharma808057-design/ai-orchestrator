@@ -70,3 +70,46 @@ CREATE INDEX IF NOT EXISTS idx_checkpoints_task ON task_checkpoints(task_id, ste
 CREATE INDEX IF NOT EXISTS idx_usage_task ON api_usage_logs(task_id);
 CREATE INDEX IF NOT EXISTS idx_usage_time ON api_usage_logs(timestamp);
 CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(created_at);
+
+-- Phase 2: repeated user corrections that may become project rules (Watchdog auto-preference capture).
+CREATE TABLE IF NOT EXISTS preference_signals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT REFERENCES projects(id),
+    text TEXT NOT NULL,
+    normalized TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'open',   -- open | accepted | dismissed
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Phase 2: worker calls held while offline or rate limited on every key, replayed later.
+CREATE TABLE IF NOT EXISTS offline_queue (
+    id TEXT PRIMARY KEY,
+    task_id TEXT REFERENCES tasks(id),
+    slot TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',   -- queued | done | failed
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Phase 2: the plan (DAG) a Guide produced for a task, and each step's live state.
+CREATE TABLE IF NOT EXISTS task_steps (
+    task_id TEXT REFERENCES tasks(id),
+    step_id TEXT NOT NULL,
+    step_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    complexity TEXT NOT NULL,
+    depends_on_json TEXT NOT NULL DEFAULT '[]',
+    worker_slot TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',  -- pending | running | completed | failed | awaiting_input | skipped
+    attempts INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT,
+    PRIMARY KEY (task_id, step_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pref_project ON preference_signals(project_id, status);
+CREATE INDEX IF NOT EXISTS idx_queue_status ON offline_queue(status);

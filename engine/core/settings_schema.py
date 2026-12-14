@@ -1,0 +1,132 @@
+"""Every setting the UI may read or change, with its default and validation.
+
+Settings live in the SQLite `settings` table as JSON. Slots, guides and budgets have
+their own endpoints because they need cross-checks; everything else goes through
+`validate()` here, so a bad value never reaches the engine.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Callable
+
+from core.bootstrap import DEFAULT_LLM_URL
+
+
+class SettingError(ValueError):
+    pass
+
+
+def _bool(v: Any) -> bool:
+    if isinstance(v, bool):
+        return v
+    raise SettingError("must be true or false")
+
+
+def _int_range(lo: int, hi: int) -> Callable[[Any], int]:
+    def check(v: Any) -> int:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or int(v) != v:
+            raise SettingError("must be a whole number")
+        if not lo <= int(v) <= hi:
+            raise SettingError(f"must be between {lo} and {hi}")
+        return int(v)
+    return check
+
+
+def _float_range(lo: float, hi: float) -> Callable[[Any], float]:
+    def check(v: Any) -> float:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise SettingError("must be a number")
+        if not lo <= float(v) <= hi:
+            raise SettingError(f"must be between {lo} and {hi}")
+        return float(v)
+    return check
+
+
+def _choice(*options: str) -> Callable[[Any], str]:
+    def check(v: Any) -> str:
+        if v not in options:
+            raise SettingError(f"must be one of {', '.join(o or '(blank)' for o in options)}")
+        return v
+    return check
+
+
+def _url(v: Any) -> str:
+    if not isinstance(v, str) or not re.match(r"^https?://[^\s]+$", v.strip()) or len(v) > 2000:
+        raise SettingError("must be an http or https link")
+    return v.strip()
+
+
+def _sha(v: Any) -> str:
+    if v in ("", None):
+        return ""
+    if not isinstance(v, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", v.strip()):
+        raise SettingError("must be a 64-character SHA-256 hex string, or blank")
+    return v.strip().lower()
+
+
+def _gpu_layers(v: Any) -> Any:
+    if v == "auto":
+        return v
+    return _int_range(0, 999)(v)
+
+
+def _hotkey(v: Any) -> str:
+    if not isinstance(v, str) or not re.fullmatch(r"(?:(?:Ctrl|Alt|Shift|Super|CmdOrCtrl)\+){1,3}[A-Za-z0-9]+|"
+                                                  r"(?:(?:Ctrl|Alt|Shift|Super|CmdOrCtrl)\+){1,3}(?:Space|F\d{1,2})", v):
+        raise SettingError("must look like Alt+Space or Ctrl+Shift+K")
+    return v
+
+
+def _prices(v: Any) -> dict:
+    if not isinstance(v, dict):
+        raise SettingError("must be an object of model -> [input, output] USD per 1M tokens")
+    out = {}
+    for k, pair in v.items():
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(
+                isinstance(x, (int, float)) and x >= 0 for x in pair):
+            raise SettingError(f"price for {k} must be [input, output]")
+        out[str(k)[:80]] = [float(pair[0]), float(pair[1])]
+    return out
+
+
+SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
+    "ask_before_delete": (True, _bool),
+    "setup_complete": (False, _bool),
+    "llm_url": (DEFAULT_LLM_URL, _url),
+    "llm_sha256": ("", _sha),
+    "llama_variant": ("", _choice("", "cpu", "vulkan")),
+    "llm_ctx_size": (2048, _int_range(512, 4096)),
+    "llm_cooldown_seconds": (20, _int_range(15, 30)),
+    "llm_gpu_layers": ("auto", _gpu_layers),
+    "maker_checker": (False, _bool),
+    "command_timeout": (600, _int_range(10, 3600)),
+    "currency": ("USD", _choice("USD", "INR")),
+    "usd_to_inr": (83.0, _float_range(1.0, 1000.0)),
+    "pricing_overrides": ({}, _prices),
+    "ponytail_default": ("full", _choice("lite", "full", "ultra", "off")),
+    "auto_review": (True, _bool),
+    "theme": ("system", _choice("system", "dark", "light")),
+    "hud_mode": ("animated", _choice("animated", "pill", "off")),
+    "hud_click_through": (False, _bool),
+    "quickbar_hotkey": ("Alt+Space", _hotkey),
+    "explorer_menu": (False, _bool),
+    "rag_chunk_chars": (1200, _int_range(300, 4000)),
+}
+
+
+def defaults() -> dict[str, Any]:
+    return {k: v[0] for k, v in SCHEMA.items()}
+
+
+def validate(changes: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(changes, dict):
+        raise SettingError("Settings must be an object")
+    clean: dict[str, Any] = {}
+    for key, value in changes.items():
+        if key not in SCHEMA:
+            raise SettingError(f"Unknown setting {key}")
+        try:
+            clean[key] = SCHEMA[key][1](value)
+        except SettingError as exc:
+            raise SettingError(f"{key} {exc}") from exc
+    return clean
