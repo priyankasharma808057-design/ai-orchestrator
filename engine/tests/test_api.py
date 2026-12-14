@@ -231,3 +231,43 @@ def test_rule_capture_endpoints(client, project):
                         json={"signal_id": sug["suggestion"]["signal_id"], "rule": "Use pnpm, not npm"}).json()
     assert rules["rules"] == ["Use pnpm, not npm"]
     assert client.get(f"/api/projects/{pid}/rules", headers=H).json()["rules"] == ["Use pnpm, not npm"]
+
+
+def test_phase3_code_endpoints(client, project):
+    import shutil
+    pid = client.post("/api/projects", headers=H, json={"name": "Demo", "root_path": str(project)}).json()["id"]
+    rmap = client.get(f"/api/projects/{pid}/repo-map", headers=H).json()
+    assert "src/main.py" in rmap["map"] and rmap["parsers"]["python"]
+    assert client.get(f"/api/projects/{pid}/ponytail", headers=H).json()["mode"] == "full"
+    assert client.put(f"/api/projects/{pid}/ponytail", headers=H, json={"mode": "ultra"}).json()["mode"] == "ultra"
+    assert client.put(f"/api/projects/{pid}/ponytail", headers=H, json={"mode": "max"}).status_code == 422
+    review = client.post(f"/api/projects/{pid}/review", headers=H,
+                         json={"diff": "--- a/x.py\n+++ b/x.py\n@@ -0,0 +1 @@\n+eval(data)\n"}).json()
+    assert review["approve"] is False and review["level"] == "ultra"
+    audit = client.get(f"/api/projects/{pid}/audit", headers=H).json()
+    assert "score" in audit and audit["files"] == 1
+    if shutil.which("git") is None:
+        return
+    engine = client.app.state.engine
+    import asyncio
+    base = asyncio.run(engine.git.ensure_repo(project))["baseline"]
+    (project / "src" / "main.py").write_text("print('changed')\n")
+    hist = client.get(f"/api/projects/{pid}/history", headers=H).json()
+    assert hist["git"] and hist["commits"][0]["commit"] == base
+    assert client.get(f"/api/projects/{pid}/history/{base}", headers=H).status_code == 200
+
+    async def deny(**kw):
+        return False
+
+    async def allow(**kw):
+        assert kw["tier"] == "red" and kw["kind"] == "rollback"
+        return True
+
+    engine.approvals.request = deny
+    assert client.post(f"/api/projects/{pid}/rollback", headers=H, json={"commit": base}).status_code == 403
+    assert (project / "src" / "main.py").read_text() == "print('changed')\n"
+    engine.approvals.request = allow
+    res = client.post(f"/api/projects/{pid}/rollback", headers=H, json={"commit": base}).json()
+    assert res["changed"] and res["saved"]                     # the unsaved edit was committed first
+    assert (project / "src" / "main.py").read_text() == "print('hi')\n"
+    assert client.post(f"/api/projects/{pid}/rollback", headers=H, json={"commit": "../../etc"}).status_code == 422

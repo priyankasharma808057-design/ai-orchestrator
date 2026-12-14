@@ -58,6 +58,11 @@ KINDS = ("code", "edit", "command", "research", "test", "review")
 MAX_STEPS = 24
 
 
+CONFLICT_SYSTEM_PROMPT = """You resolve one git merge conflict for Sutra. Two parallel workers changed the same file; the text between <<<<<<<, ======= and >>>>>>> markers shows both versions.
+Keep the intent of both sides. Change nothing outside the conflict regions. If the two sides truly contradict each other, do not guess.
+Reply with JSON only: {"resolved": true, "content": "<the whole file with no conflict markers>"} or {"resolved": false, "reason": "<why a person must decide>"}"""
+
+
 class PlanError(ValueError):
     pass
 
@@ -302,6 +307,30 @@ class Guide:
                                         '"agreement": "high|medium|low", "dissent": ["<point>"]}'},
         ], prefer_secondary=True, task_id=task_id, project_tag=project_tag, max_tokens=2000)
         return {"members": answers, "synthesis": data, "guide": slot_id}
+
+    def conflict_resolver(self, *, task_id: str | None, project_tag: str | None):
+        """A merge-conflict resolver backed by the Secondary Guide (the Primary if there's no Secondary).
+        Returns None when no Guide is configured, so the merge stops and asks the person."""
+        try:
+            self._order(prefer_secondary=True)
+        except GuideUnavailable:
+            return None
+
+        async def resolve(path: str, text: str) -> str | None:
+            if len(text) > 120_000:
+                return None
+            messages = [
+                {"role": "system", "content": CONFLICT_SYSTEM_PROMPT},
+                {"role": "user", "content": f"File: {path}\n\n{text}"},
+            ]
+            data, _slot = await self._ask(messages, prefer_secondary=True, task_id=task_id,
+                                          project_tag=project_tag, max_tokens=8000)
+            content = data.get("content")
+            if data.get("resolved") is False or not isinstance(content, str):
+                return None
+            return content
+
+        return resolve
 
     def reviewer_for(self, maker_slot_id: str) -> Slot | None:
         """A model from a different provider than the maker; the Secondary Guide is preferred."""

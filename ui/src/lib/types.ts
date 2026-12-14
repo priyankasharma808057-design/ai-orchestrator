@@ -339,3 +339,39 @@ export type ServerMessage =
   | { type: "workers.changed" }
   | { type: "worker.key"; slot: string; key: string; state: "cooling" | "rejected"; seconds?: number }
   | RuleSuggestion;
+
+// --- Phase 3 ------------------------------------------------------------------
+export type PonytailMode = "off" | "lite" | "full" | "ultra";
+
+export interface AuditFinding {
+  check: string;
+  severity: "minor" | "major" | "critical";
+  path: string;
+  line: number | null;
+  message: string;
+  text: string;
+}
+
+export interface AuditReport {
+  score: number;
+  files: number;
+  test_files: number;
+  lines: number;
+  counts: Record<string, number>;
+  findings: AuditFinding[];
+}
+
+export interface CommitInfo {
+  commit: string;
+  short: string;
+  time: number;
+  subject: string;
+  by_sutra: boolean;
+  stat: string;
+}
+
+export interface HistoryState {
+  git: boolean;
+  commits: CommitInfo[];
+  worktrees?: { path: string; branch: string; head: string }[];
+}

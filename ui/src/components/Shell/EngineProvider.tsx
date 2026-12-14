@@ -35,7 +35,7 @@ interface EngineState {
 }
 
 const EngineContext = createContext<EngineState | null>(null);
-const ACTIVE_PROJECT_KEY = "orchestrator.active-project";
+const ACTIVE_PROJECT_KEY = "sutra.active-project";
 const MAX_ACTIVITY = 300;
 
 export function useEngine(): EngineState {

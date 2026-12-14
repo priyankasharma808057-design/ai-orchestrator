@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 
-const KEY = "orchestrator.playground-columns";
+const KEY = "sutra.playground-columns";
 const MIN = 18;
 
 /** Three resizable columns with draggable dividers; widths persist between launches. */

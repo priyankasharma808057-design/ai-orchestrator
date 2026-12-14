@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { EngineInfo } from "./types";
 
 export const inTauri = isTauri();
-const BROWSER_KEY = "orchestrator.dev-connection";
+const BROWSER_KEY = "sutra.dev-connection";
 
 /** Follows the engine's startup in the desktop shell. Returns an unsubscribe function. */
 export function watchEngine(onInfo: (info: EngineInfo) => void): () => void {

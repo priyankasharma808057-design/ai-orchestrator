@@ -105,6 +105,8 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "pricing_overrides": ({}, _prices),
     "ponytail_default": ("full", _choice("lite", "full", "ultra", "off")),
     "auto_review": (True, _bool),
+    "git_snapshots": (True, _bool),
+    "parallel_worktrees": (True, _bool),
     "theme": ("system", _choice("system", "dark", "light")),
     "hud_mode": ("animated", _choice("animated", "pill", "off")),
     "hud_click_through": (False, _bool),

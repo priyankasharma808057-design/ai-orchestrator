@@ -1,16 +1,18 @@
-import { Activity, ArchiveRestore, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
+import { Activity, ArchiveRestore, GitBranch, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import type { QuarantineEntry } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, EmptyState, PaneHeader, TierBadge, cx, formatBytes } from "../ui";
+import { CodePanel } from "./CodePanel";
 
-type Tab = "activity" | "quarantine" | "safety";
+type Tab = "activity" | "code" | "quarantine" | "safety";
 
 export function SidePanel() {
   const [tab, setTab] = useState<Tab>("activity");
   const tabs = [
     ["activity", "Activity", Activity],
+    ["code", "Code", GitBranch],
     ["quarantine", "Quarantine", ArchiveRestore],
     ["safety", "Safety", ShieldCheck],
   ] as const;
@@ -39,6 +41,7 @@ export function SidePanel() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === "activity" && <ActivityList />}
+        {tab === "code" && <CodePanel />}
         {tab === "quarantine" && <QuarantineList />}
         {tab === "safety" && <SafetyPanel />}
       </div>

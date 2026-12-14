@@ -245,6 +245,10 @@ class Orchestrator:
         pending = self.cp.resume_point(task_id)
         if not pending:
             return
+        started = any(s["status"] in ("completed", "skipped") for s in self.cp.steps(task_id))
+        before_task = getattr(self.vcs, "before_task", None)
+        if before_task is not None and not started:
+            await before_task(project["root_path"], task["prompt"])
         if plan.get("parallel") and self.parallel_runner is not None and len({s.get("track") for s in plan.get("steps", [])}) > 1:
             await self.parallel_runner(self, task, project, options, pending)
             return

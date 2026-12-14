@@ -1,5 +1,8 @@
 import type {
+  AuditReport,
   Budgets,
+  HistoryState,
+  PonytailMode,
   CommandResult,
   Hardware,
   LlmStatus,
@@ -152,4 +155,16 @@ export class EngineClient {
     this.request("POST", `/api/projects/${pid}/rules/dismiss`, { signal_id });
   removeRule = (pid: string, rule: string) =>
     this.request<{ rules: string[] }>("POST", `/api/projects/${pid}/rules/remove`, { rule });
+
+  // Phase 3: code map, Ponytail, git history
+  repoMap = (pid: string) => this.request<{ map: string; parsers: Record<string, boolean> }>("GET", `/api/projects/${pid}/repo-map`);
+  ponytail = (pid: string) => this.request<{ mode: PonytailMode; rules: string }>("GET", `/api/projects/${pid}/ponytail`);
+  setPonytail = (pid: string, mode: PonytailMode) =>
+    this.request<{ mode: PonytailMode; rules: string }>("PUT", `/api/projects/${pid}/ponytail`, { mode });
+  audit = (pid: string) => this.request<AuditReport>("GET", `/api/projects/${pid}/audit`);
+  history = (pid: string) => this.request<HistoryState>("GET", `/api/projects/${pid}/history`);
+  commitDiff = (pid: string, commit: string) =>
+    this.request<{ commit: string; diff: string }>("GET", `/api/projects/${pid}/history/${commit}`);
+  rollback = (pid: string, commit: string) =>
+    this.request<{ commit: string; saved: string | null; changed: boolean }>("POST", `/api/projects/${pid}/rollback`, { commit });
 }

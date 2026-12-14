@@ -45,7 +45,11 @@ from core.events import EventHub  # noqa: E402
 from core.vault import Cipher, Vault, VaultError, default_cipher  # noqa: E402
 from db.checkpoint import Checkpoints  # noqa: E402
 from db.database import Database  # noqa: E402
-from routes import ai as ai_routes, setup as setup_routes  # noqa: E402
+from routes import ai as ai_routes, code as code_routes, setup as setup_routes  # noqa: E402
+from workspace import ponytail  # noqa: E402
+from workspace.ast_map import RepoMap  # noqa: E402
+from workspace.git_worktree import Git  # noqa: E402
+from workspace.parallel import ParallelRunner  # noqa: E402
 from workspace.sandbox import PermissionDenied, Quarantine, Sandbox, SandboxError, is_within  # noqa: E402
 
 ENGINE_VERSION = "0.2.0"
@@ -96,6 +100,23 @@ class RestoreIn(BaseModel):
 # App factory
 # ---------------------------------------------------------------------------
 
+class _Snapshots:
+    """Orchestrator's version-control hook: git snapshots, unless the person turned them off."""
+
+    def __init__(self, git: Git, enabled: Callable[[], bool]):
+        self.git, self.enabled = git, enabled
+
+    async def before_task(self, project_root: str, prompt: str) -> str | None:
+        if self.enabled() and self.git.available():
+            return await self.git.before_task(project_root, prompt)
+        return None
+
+    async def snapshot(self, project_root: str, message: str) -> str | None:
+        if self.enabled() and self.git.available():
+            return await self.git.snapshot(project_root, message)
+        return None
+
+
 class Engine:
     """Everything a request handler needs, created once per launch."""
 
@@ -117,9 +138,21 @@ class Engine:
         self.guide = Guide(self.pool, self.db)
         self.checkpoints = Checkpoints(self.db)
         self.preferences = PreferenceTracker(self.db)
+        self.repo_maps = RepoMap()
+        self.git = Git(lambda: bootstrap.git_executable(paths), worktree_root=paths.worktrees)
+        self.parallel = ParallelRunner(
+            self.git, sandbox_at=self.sandbox_at,
+            resolver_for=lambda task: self.guide.conflict_resolver(task_id=task["id"], project_tag=task["project_tag"]),
+            enabled=lambda: bool(self.db.get_setting("parallel_worktrees")),
+        )
         self.orchestrator = Orchestrator(
             db=self.db, pool=self.pool, guide=self.guide, watchdog=self.watchdog, checkpoints=self.checkpoints,
             sandbox_for=self.sandbox, emit=self.emit,
+            context=self.repo_maps,
+            vcs=_Snapshots(self.git, lambda: bool(self.db.get_setting("git_snapshots"))),
+            worker_rules=lambda project_id: ponytail.worker_rules(self.ponytail_mode(project_id)),
+            parallel_runner=self.parallel,
+            review_diff=self.review_diff,
         )
         self._install_task: asyncio.Task | None = None
         self._installer: bootstrap.Installer | None = None
@@ -193,6 +226,28 @@ class Engine:
         if row is None:
             raise HTTPException(404, "Project not found")
         return row
+
+    def ponytail_mode(self, project_id: str) -> str:
+        row = self.db.query_one("SELECT ponytail_mode FROM projects WHERE id = ?", (project_id,))
+        mode = (row or {}).get("ponytail_mode")
+        return ponytail.normalize(mode or self.db.get_setting("ponytail_default"))
+
+    async def review_diff(self, project_id: str, diff: str) -> dict:
+        mode = self.ponytail_mode(project_id)
+        if not self.db.get_setting("auto_review") and mode != "off":
+            mode = "lite"   # notes only, never blocks
+        return ponytail.review_diff(diff, mode)
+
+    def sandbox_at(self, project_id: str, folder: Path) -> Sandbox:
+        """A sandbox rooted at a parallel worktree inside the data folder."""
+        p = self.paths
+        return Sandbox(
+            folder, quarantine=self.quarantine, approvals=self.approvals,
+            ask_before_delete=lambda: bool(self.db.get_setting("ask_before_delete")),
+            audit=self.audit,
+            protected=[p.bin, p.models, p.quarantine, p.macros, p.logs, p.cache, p.vault, p.db],
+            project_id=project_id,
+        )
 
     def sandbox(self, project_id: str) -> Sandbox:
         project = self.project(project_id)
@@ -400,6 +455,7 @@ def create_app(
         return engine.db.query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (max(1, min(limit, 1000)),))
 
     setup_routes.register(api, engine)
+    code_routes.register(api, engine)
     ai_routes.register(api, engine)
     app.include_router(api)
 
