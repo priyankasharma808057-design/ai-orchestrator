@@ -92,6 +92,28 @@ def _clean_operation(op: dict[str, Any]) -> dict[str, Any]:
             "params": params, "body": bool(op.get("body"))}
 
 
+# Ready-made connectors for services that have no good MCP server, installed from the hub in one click.
+PRESETS: list[dict[str, Any]] = [
+    {"name": "telegram", "label": "Telegram bot", "kind": "http",
+     "description": "Send messages from your own Telegram bot and read what it receives.",
+     "base_url": "https://api.telegram.org/bot{secret}", "auth": {"type": "path", "secret": "TELEGRAM_BOT_TOKEN"},
+     "operations": [
+         {"id": "getMe", "method": "GET", "path": "/getMe", "summary": "Check the bot token"},
+         {"id": "getUpdates", "method": "GET", "path": "/getUpdates", "summary": "Messages the bot received",
+          "params": [{"name": "offset", "in": "query"}, {"name": "limit", "in": "query"}]},
+         {"id": "sendMessage", "method": "POST", "path": "/sendMessage", "body": True,
+          "summary": "Send a message (body: chat_id, text)"},
+     ]},
+]
+
+
+def preset(name: str) -> dict[str, Any]:
+    found = next((p for p in PRESETS if p["name"] == name), None)
+    if found is None:
+        raise BuilderError(f"No ready-made connector named {name}")
+    return validate_connector({k: v for k, v in found.items() if k != "description"})
+
+
 def validate_connector(data: dict[str, Any]) -> dict[str, Any]:
     name = str(data.get("name", "")).strip().lower()
     if not NAME.match(name):
@@ -103,8 +125,12 @@ def validate_connector(data: dict[str, Any]) -> dict[str, Any]:
         if not re.match(r"^https?://[^\s/]+", base):
             raise BuilderError("base_url must be an http(s) address")
         auth = data.get("auth") or {"type": "none"}
-        if auth.get("type") not in ("none", "bearer", "header", "query"):
-            raise BuilderError("auth type must be none, bearer, header or query")
+        if auth.get("type") not in ("none", "bearer", "header", "query", "path"):
+            raise BuilderError("auth type must be none, bearer, header, query or path")
+        if auth["type"] == "path" and base.count("{secret}") != 1:
+            raise BuilderError("For path auth, put {secret} once in base_url where the key goes")
+        if auth["type"] != "path" and "{secret}" in base:
+            raise BuilderError("{secret} in base_url needs path auth")
         if auth["type"] != "none" and not str(auth.get("secret") or "").strip():
             raise BuilderError("Name the vault secret that holds the key")
         if auth["type"] in ("header", "query") and not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", str(auth.get("param") or "")):
@@ -261,8 +287,11 @@ class ConnectorStore:
                 headers["Authorization"] = f"Bearer {secret}"
             elif auth["type"] == "header":
                 headers[auth["param"]] = secret
-            else:
+            elif auth["type"] == "query":
                 query[auth["param"]] = secret
+        base_url = cfg["base_url"]
+        if auth.get("type") == "path":
+            base_url = base_url.replace("{secret}", quote(secret, safe=":"))
         target = f"{cfg['label']} {op['method']} {op['path']}"
         tier = "green" if op["method"] in SAFE_METHODS else ("red" if op["method"] == "DELETE" else "yellow")
         if tier != "green" and not preapproved:
@@ -275,7 +304,7 @@ class ConnectorStore:
         started = time.monotonic()
         async with self._client_factory() as client:
             try:
-                resp = await client.request(op["method"], cfg["base_url"] + path, params=query or None,
+                resp = await client.request(op["method"], base_url + path, params=query or None,
                                             headers=headers, json=body if op["body"] and body is not None else None)
             except httpx.HTTPError as exc:
                 raise BuilderError(f"{target}: {exc.__class__.__name__}") from exc

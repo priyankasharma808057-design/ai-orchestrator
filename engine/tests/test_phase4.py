@@ -785,3 +785,26 @@ def test_arena_masks_secrets_for_cloud_models_and_rates(tmp_path):
         asyncio.run(a.arena("x", ["a"]))
     out = a.export_arena()
     assert "sk-ant-" not in Path(out["file"]).read_text()
+
+
+def test_telegram_preset_puts_the_token_in_the_path(tmp_path):
+    from connectors.custom_builder import preset
+
+    seen: list[httpx.Request] = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    async def approve(**kw):
+        return True
+
+    store = ConnectorStore(vault_db(tmp_path), FakeVault(TELEGRAM_BOT_TOKEN="123:ABC"), approve=approve,
+                           client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    store.save(preset("telegram"))
+    out = asyncio.run(store.call("telegram", "sendMessage", body={"chat_id": 1, "text": "hi"}))
+    assert out["ok"] and seen[0].url.path == "/bot123:ABC/sendMessage"
+    assert json.loads(seen[0].content) == {"chat_id": 1, "text": "hi"}
+    with pytest.raises(BuilderError):
+        from connectors.custom_builder import validate_connector
+        validate_connector({"name": "x", "base_url": "https://a.example/{secret}", "auth": {"type": "none"}})

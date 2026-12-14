@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from connectors.custom_builder import import_openapi
+from connectors.custom_builder import PRESETS, import_openapi, preset
 from tools.ocr_pipeline import FORMATS, SUPPORTED_EXTS, backends_status
 
 if TYPE_CHECKING:
@@ -295,6 +295,18 @@ def register(api: APIRouter, engine: "Engine") -> None:
     @api.get("/connectors")
     def connectors() -> list[dict]:
         return engine.connectors.list()
+
+    @api.get("/connectors/presets")
+    def connector_presets() -> list[dict]:
+        have = {c["name"] for c in engine.connectors.list()}
+        stored = set(engine.vault.names())
+        return [{"name": p["name"], "label": p["label"], "description": p["description"],
+                 "installed": p["name"] in have, "needs": [p["auth"]["secret"]],
+                 "missing": [s for s in [p["auth"]["secret"]] if s not in stored]} for p in PRESETS]
+
+    @api.post("/connectors/presets/{name}")
+    def connector_preset_install(name: str) -> dict:
+        return engine.connectors.save(preset(name))
 
     @api.put("/connectors")
     def connector_save(body: dict[str, Any]) -> dict:
