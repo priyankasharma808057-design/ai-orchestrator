@@ -37,7 +37,7 @@ EXE = ".exe" if IS_WINDOWS else ""
 
 # Sutra's local model: Qwen3-4B as GGUF, run by llama-server only while it is needed.
 # A fine-tuned Qwen3-4B GGUF can replace it: paste its URL (and SHA-256) in Setup or Settings,
-# or drop the .gguf into the models folder and point llm_url at a file:// path.
+# or drop the .gguf into the models folder under the file name that ends llm_url (Setup then skips the download).
 QWEN3_REPO = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/"
 MODEL_PRESETS = {
     "qwen3-4b-q4_k_m": {"label": "Qwen3-4B Q4_K_M (2.5 GB, fits 8 GB RAM)", "url": QWEN3_REPO + "Qwen3-4B-Q4_K_M.gguf",

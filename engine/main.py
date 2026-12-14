@@ -5,6 +5,29 @@ and a per-launch SUTRA_TOKEN in the environment and waits for one handshake line
 stdout:  SUTRA_READY {"port": 51234, "pid": 4242}
 On a fatal startup problem it prints  SUTRA_FATAL {"code": ..., "message": ...}  instead.
 """
+# Nuitka build options (read by `python -m nuitka engine/main.py`; see scripts/build_engine.ps1).
+# nuitka-project: --standalone
+# nuitka-project: --output-filename=engine
+# nuitka-project: --include-data-files={MAIN_DIRECTORY}/db/schema.sql=db/schema.sql
+# nuitka-project: --include-package=core
+# nuitka-project: --include-package=routes
+# nuitka-project: --include-package=connectors
+# nuitka-project: --include-package=tools
+# nuitka-project: --include-package=workspace
+# nuitka-project: --include-package=db
+# nuitka-project: --include-package=uvicorn
+# nuitka-project: --include-package=websockets
+# nuitka-project: --include-package-data=rapidocr_onnxruntime
+# nuitka-project: --nofollow-import-to=pytest,_pytest,tests,torch,tensorflow,easyocr,paddle,paddleocr
+# nuitka-project: --assume-yes-for-downloads
+# nuitka-project-if: {OS} == "Windows":
+#    nuitka-project: --include-package=winrt
+#    nuitka-project: --windows-icon-from-ico={MAIN_DIRECTORY}/../src-tauri/icons/icon.ico
+#    nuitka-project: --windows-company-name=Sutra
+#    nuitka-project: --windows-product-name=Sutra Engine
+#    nuitka-project: --windows-file-version=0.1.0
+#    nuitka-project: --windows-product-version=0.1.0
+
 from __future__ import annotations
 
 import sys

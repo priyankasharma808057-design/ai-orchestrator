@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>Sutra</title></head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <h1><img src="icons/icon32.png" alt="">Send to Sutra</h1>
+    <span class="row status" id="conn"><span class="dot" id="dot"></span><span id="connText">Checking Sutra…</span></span>
+  </div>
+
+  <div class="card">
+    <label class="check"><input type="checkbox" id="useElement" checked>
+      <span>The element selected in the Elements panel <span class="faint" id="elementInfo">(none selected)</span></span></label>
+    <label class="check"><input type="checkbox" id="useConsole" checked>
+      <span>Console errors and warnings <span class="faint" id="consoleInfo">since DevTools opened</span></span></label>
+    <label class="check"><input type="checkbox" id="useNetwork">
+      <span>Network requests <span class="faint" id="networkInfo">off. Sutra also has to allow them in Settings.</span></span></label>
+  </div>
+
+  <textarea id="note" maxlength="2000" placeholder="What should Sutra look at? For example: the button is hidden behind the header on mobile."></textarea>
+  <div class="row">
+    <button id="send">Send to Sutra</button>
+    <button class="secondary" id="options">Pairing…</button>
+    <span class="status" id="result" role="status"></span>
+  </div>
+  <p class="faint">Captures go only to Sutra on this PC (127.0.0.1). Sutra masks keys and tokens before anything reaches a model. Open the quick bar with Alt+Space to use the capture.</p>
+</main>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

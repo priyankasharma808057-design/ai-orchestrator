@@ -247,4 +247,21 @@ describe("desktop settings", () => {
     fireEvent.click(screen.getByRole("button", { name: /Install voice/ }));
     await waitFor(() => expect(calls.find((c) => c.path === "/api/setup/install")?.body).toEqual({ ids: ["voice"] }));
   });
+  it("sets the OCR engine and the local vision model files", async () => {
+    const calls = mockEngine({
+      "GET /api/projects": [],
+      "GET /api/workers": { slots: [], guides: { primary: null, secondary: null }, budgets: {}, queue: [] },
+      "GET /api/ocr/status": { backends: { rapidocr: true, winrt: false }, formats: ["markdown"], cloud_vision_slot: null, local_vision: false },
+      "PUT /api/settings": (b: unknown) => ({ ...SETTINGS, ocr_backend: "auto", ...(b as object) }),
+    });
+    render(withEngine(<DesktopSettings />));
+    hello({ ocr_backend: "auto", ocr_cloud_vision: "ask", ocr_offline_only: false, ocr_vlm_model: "", ocr_vlm_mmproj: "" });
+    expect(await screen.findByText(/Available: RapidOCR\./)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("OCR engine"), { target: { value: "rapidocr" } });
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/settings" && (c.body as { ocr_backend?: string }).ocr_backend === "rapidocr")).toBe(true));
+    const model = screen.getByLabelText("Local vision model");
+    fireEvent.change(model, { target: { value: " vision.gguf " } });
+    fireEvent.blur(model);
+    await waitFor(() => expect(calls.some((c) => (c.body as { ocr_vlm_model?: string } | undefined)?.ocr_vlm_model === "vision.gguf")).toBe(true));
+  });
 });

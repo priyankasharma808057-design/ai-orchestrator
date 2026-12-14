@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { desktop } from "../../lib/desktop";
 import { inTauri } from "../../lib/engine";
+import type { OcrStatus } from "../../lib/hub";
 import type { BridgeStatus, Settings, SlotStatus, VoiceStatus } from "../../lib/types";
 import { Field, inputCls, Section, Toggle } from "../Settings/SettingsPage";
 import { useEngine } from "../Shell/EngineProvider";
@@ -248,12 +249,74 @@ function BridgeSection() {
   );
 }
 
+function OcrSection() {
+  const { client, settings } = useEngine();
+  const { save, error } = useSave();
+  const [status, setStatus] = useState<OcrStatus | null>(null);
+  const [slots, setSlots] = useState<SlotStatus[]>([]);
+
+  useEffect(() => {
+    client.ocrStatus().then(setStatus).catch(() => setStatus(null));
+    client.workers().then((w) => setSlots(w.slots)).catch(() => setSlots([]));
+  }, [client, settings?.ocr_vlm_model, settings?.ocr_vlm_mmproj, settings?.ocr_backend]);
+
+  if (!settings) return null;
+  const str = (k: string) => String(settings[k] ?? "");
+  const engines = status
+    ? [status.backends.winrt && "Windows OCR", status.backends.rapidocr && "RapidOCR"].filter(Boolean).join(" and ") || "none installed"
+    : "checking";
+
+  return (
+    <Section title="Documents and OCR" body="Text is read on this PC first. Only pages that OCR cannot read well go to a vision model, with secrets and personal data blacked out.">
+      <Row label="OCR engine" hint={`Available: ${engines}.`}>
+        <select className={cx(inputCls, "w-40")} value={str("ocr_backend")} onChange={(e) => void save({ ocr_backend: e.target.value })} aria-label="OCR engine">
+          <option value="auto">Automatic</option>
+          <option value="winrt">Windows OCR</option>
+          <option value="rapidocr">RapidOCR</option>
+        </select>
+      </Row>
+      <Row label="Only use models on this PC" hint="Unreadable pages go to the local vision model below, never to a cloud model.">
+        <Toggle label="Offline OCR only" checked={Boolean(settings.ocr_offline_only)} onChange={(v) => void save({ ocr_offline_only: v })} />
+      </Row>
+      <Row label="Cloud vision for unreadable pages">
+        <select className={cx(inputCls, "w-40")} value={str("ocr_cloud_vision")} onChange={(e) => void save({ ocr_cloud_vision: e.target.value })} aria-label="Cloud vision">
+          <option value="ask">Ask each time</option>
+          <option value="always">Always</option>
+          <option value="never">Never</option>
+        </select>
+      </Row>
+      <Row label="Vision model" hint="Automatic picks the Guide, or the first model that reads images.">
+        <select className={cx(inputCls, "w-52")} value={str("ocr_vision_slot")} onChange={(e) => void save({ ocr_vision_slot: e.target.value })} aria-label="Vision model">
+          <option value="">Automatic</option>
+          {slots.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Local vision model (.gguf)" hint="A file name in the models folder">
+          <input key={str("ocr_vlm_model")} className={inputCls} placeholder="e.g. Qwen2.5-VL-3B-Q4_K_M.gguf" defaultValue={str("ocr_vlm_model")}
+            onBlur={(e) => e.target.value.trim() !== str("ocr_vlm_model") && void save({ ocr_vlm_model: e.target.value.trim() })} aria-label="Local vision model" />
+        </Field>
+        <Field label="Its projector (mmproj .gguf)" hint={status ? (status.local_vision ? "Ready" : "Not set up") : undefined}>
+          <input key={str("ocr_vlm_mmproj")} className={inputCls} placeholder="e.g. mmproj-Qwen2.5-VL-3B-f16.gguf" defaultValue={str("ocr_vlm_mmproj")}
+            onBlur={(e) => e.target.value.trim() !== str("ocr_vlm_mmproj") && void save({ ocr_vlm_mmproj: e.target.value.trim() })} aria-label="Vision projector" />
+        </Field>
+      </div>
+      {error && <p className="text-[12px] text-danger">{error}</p>}
+    </Section>
+  );
+}
+
 export function DesktopSettings() {
   return (
     <>
       <CompanionSection />
       <VoiceSection />
       <BridgeSection />
+      <OcrSection />
     </>
   );
 }

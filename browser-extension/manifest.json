@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Sutra DevTools Bridge",
+  "short_name": "Sutra",
+  "version": "0.1.0",
+  "description": "Sends the element you picked in DevTools, its styles and recent console errors to Sutra on this PC.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAySE4+sQ6ynb1NIY6vjWpv9GvCRZn/6ftaKCz3s9seWQfTTepY7Kr6N3tr+ba2+e1IF91yK74Q1pKwJA037lKAFOik0WzlEGjQ0qbKPYsV5VNuoj0//gt3PykVtrZj4fNfuH+5Eq2Ljr9XwSsXUs9fZhRhlOys38VX7WGQaqGNFJ7IV66iwm4xGnCFGomwWldD8pu3VNbPyEN1ncrk4SKjDo62JO/aVwws4VZPHlL+cb6uv1dMolszRYHjl8rOqJ6b3S8VETpqJW1/go3KZY9gx5JCZfzi7WDeWsxn1X+/QEPwiPBHqPUedFreMDrQNG4eLcBgYlnee6WXTxeOXMXTQIDAQAB",
+  "minimum_chrome_version": "116",
+  "devtools_page": "devtools.html",
+  "options_page": "options.html",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}
