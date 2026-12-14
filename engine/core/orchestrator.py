@@ -44,7 +44,8 @@ Reply with ONE JSON object and nothing else:
    {"type": "replace", "path": "src/app.ts", "find": "<exact existing text>", "replace": "<new text>"},
    {"type": "write", "path": "src/new_file.ts", "content": "<complete file content>"},
    {"type": "delete", "paths": ["old.txt"], "reason": "<why>"},
-   {"type": "command", "command": "npm test"}
+   {"type": "command", "command": "npm test"},
+   {"type": "mcp", "server": "<server>", "tool": "<tool>", "arguments": {}}
  ],
  "summary": "<one sentence on what you did or need>",
  "done": true}
@@ -53,7 +54,8 @@ Rules:
 - Read only the line ranges you need. Prefer "replace" for small edits; use "write" for new files or full rewrites.
 - Deletes and risky commands pause for the user's approval; never try to work around a denial.
 - Set "done": true only when the step's goal is met (and its tests pass, if it has any).
-- If you only need to read first, send just read actions with "done": false."""
+- If you only need to read first, send just read actions with "done": false.
+- Use "mcp" actions only for the MCP tools listed in your step, with arguments that match their schema."""
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -115,6 +117,8 @@ class Orchestrator:
         worker_rules: Callable[[str], str] | None = None,
         parallel_runner: Callable[..., Awaitable[dict[str, StepOutcome]]] | None = None,
         review_diff: Callable[[str, str], Awaitable[dict]] | None = None,
+        tools: Any = None,                      # McpHub: select(text, k), prompt_block(tools), call(...)
+        tools_per_step: Callable[[], int] | None = None,
     ):
         self.db = db
         self.pool = pool
@@ -128,6 +132,9 @@ class Orchestrator:
         self.worker_rules = worker_rules
         self.parallel_runner = parallel_runner
         self.review_diff = review_diff
+        self.tools = tools
+        self.tools_per_step = tools_per_step or (lambda: 3)
+        self._step_tools: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self._running: dict[str, asyncio.Task] = {}
         self._cancel: dict[str, asyncio.Event] = {}
 
@@ -341,6 +348,9 @@ class Orchestrator:
             slice_ = self.context.repo_map(project["root_path"], step.get("files") or None)
             if slice_:
                 parts.append(f"Repo-Map slice:\n{slice_}")
+        tools = self._step_tools.get((task["id"], step["id"])) or []
+        if tools and self.tools is not None:
+            parts.append(self.tools.prompt_block(tools))
         if failures:
             parts.append("Previous attempts failed. Watchdog reports:\n" + "\n".join(failures[-2:]))
         return "\n\n".join(parts)
@@ -352,6 +362,13 @@ class Orchestrator:
             extra = self.worker_rules(project["id"])
             if extra:
                 system = f"{system}\n\n{extra}"
+        if self.tools is not None:
+            k = self.tools_per_step()
+            try:
+                chosen = self.tools.select(f"{step['title']} {step.get('instructions') or ''}", k) if k else []
+            except Exception:  # noqa: BLE001 - tool discovery is optional context
+                chosen = []
+            self._step_tools[(task["id"], step["id"])] = chosen
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": self._step_prompt(task, project, step, failures, notes)}]
         outcome = StepOutcome(ok=False, summary="The worker did not finish the step")
@@ -495,4 +512,22 @@ class Orchestrator:
                 feedback.append(f"$ {command} -> " + Watchdog.for_guide(report))
                 if report["status"] != "success":
                     ok = False
+            elif act.get("type") == "mcp":
+                feedback.append(await self._mcp_action(task, project, step, act))
         return feedback, ok
+
+    async def _mcp_action(self, task: dict, project: dict, step: dict, act: dict) -> str:
+        server, tool = str(act.get("server", "")), str(act.get("tool", ""))
+        offered = {(t["server"], t["name"]) for t in self._step_tools.get((task["id"], step["id"])) or []}
+        if self.tools is None or (server, tool) not in offered:
+            return f"mcp {server}.{tool}: not offered for this step; use only the listed tools"
+        try:
+            result = await self.tools.call(server, tool, act.get("arguments") or {}, task_id=task["id"],
+                                           project_id=project["id"])
+        except Exception as exc:  # noqa: BLE001 - denial, server errors and timeouts all go back to the worker
+            if exc.__class__.__name__ == "McpDenied":
+                return f"mcp {server}.{tool}: the user denied it. Do not retry; continue without it."
+            return f"mcp {server}.{tool}: {exc}"
+        self.cp.record(task_id=task["id"], step_index=int(step.get("index", 0) or 0), worker_model=step["worker"],
+                       action_type="mcp", status="completed" if result["ok"] else "failed")
+        return f"mcp {server}.{tool} ->{' (error)' if not result['ok'] else ''}\n{result['text']}"

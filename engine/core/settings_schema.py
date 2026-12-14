@@ -77,6 +77,23 @@ def _hotkey(v: Any) -> str:
     return v
 
 
+def _model_file(v: Any) -> str:
+    """A .gguf file name inside the data folder's models/ directory (no paths), or blank."""
+    if v in ("", None):
+        return ""
+    if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,150}\.gguf", v.strip()):
+        raise SettingError("must be the name of a .gguf file in the models folder, or blank")
+    return v.strip()
+
+
+def _slot_id(v: Any) -> str:
+    if v in ("", None):
+        return ""
+    if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", v):
+        raise SettingError("must be a worker slot id, or blank for automatic")
+    return v
+
+
 def _prices(v: Any) -> dict:
     if not isinstance(v, dict):
         raise SettingError("must be an object of model -> [input, output] USD per 1M tokens")
@@ -113,6 +130,17 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "quickbar_hotkey": ("Alt+Space", _hotkey),
     "explorer_menu": (False, _bool),
     "rag_chunk_chars": (1200, _int_range(300, 4000)),
+    # Smart OCR (tools/ocr_pipeline.py)
+    "ocr_backend": ("auto", _choice("auto", "rapidocr", "winrt")),
+    "ocr_dpi": (200, _int_range(100, 400)),
+    "ocr_low_confidence": (0.75, _float_range(0.3, 0.98)),
+    "ocr_cloud_vision": ("ask", _choice("ask", "always", "never")),
+    "ocr_vision_slot": ("", _slot_id),
+    "ocr_max_vision_pages": (8, _int_range(0, 50)),
+    "ocr_offline_only": (False, _bool),
+    "ocr_vlm_model": ("", _model_file),
+    "ocr_vlm_mmproj": ("", _model_file),
+    "mcp_tools_per_step": (3, _int_range(0, 5)),
 }
 
 

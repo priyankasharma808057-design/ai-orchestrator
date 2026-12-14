@@ -72,7 +72,8 @@ def compute_gpu_layers(*, free_vram_mb: int, model_mb: int, block_count: int | N
     return max(0, min(layers_total, int(usable // per_layer)))
 
 
-def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[str, Any]) -> LaunchPlan:
+def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[str, Any],
+                extra_args: list[str] | None = None) -> LaunchPlan:
     ctx = int(settings.get("llm_ctx_size") or DEFAULT_CTX)
     ctx = max(512, min(ctx, MAX_CTX))
     threads = hardware.thread_cap(hw)
@@ -98,6 +99,7 @@ def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[st
         "--parallel", "1",
         # Keep Qwen3's <think> block in the reply text; split_think() separates it.
         "--reasoning-format", "none",
+        *(extra_args or []),
         "--jinja",  # use the model's own chat template (Qwen3 needs it); flag last, it takes no value
     ]
     return LaunchPlan(args=args, threads=threads, ctx_size=ctx, gpu_layers=gpu_layers, model=model.name)
@@ -120,6 +122,8 @@ class LlmLifecycle:
         emit: Emit | None = None,
         command_prefix: list[str] | None = None,   # tests run a fake server through python
         hw_scan: Callable[[], hardware.Hardware] = hardware.scan,
+        extra_args: Callable[[], list[str]] | None = None,   # e.g. --mmproj for a local vision model
+        label: str = "Watchdog model",
     ):
         self._server_path = server_path
         self._model_path = model_path
@@ -128,6 +132,8 @@ class LlmLifecycle:
         self._emit = emit
         self._prefix = command_prefix or []
         self._hw_scan = hw_scan
+        self._extra_args = extra_args or (lambda: [])
+        self.label = label
         self._lock = asyncio.Lock()
         self._refs = 0
         self._proc: asyncio.subprocess.Process | None = None
@@ -154,7 +160,7 @@ class LlmLifecycle:
             return False, "llama-server is not installed (run Setup)"
         model = self._model_path()
         if not model or not model.is_file():
-            return False, "The Watchdog model has not been downloaded (run Setup)"
+            return False, f"The {self.label} has not been downloaded (run Setup)"
         return True, "ready"
 
     def status(self) -> dict:
@@ -223,9 +229,9 @@ class LlmLifecycle:
         if not server:
             raise LlmUnavailable("llama-server is not installed. Open Setup and install the local model server.")
         if not model or not model.is_file():
-            raise LlmUnavailable("The Watchdog model is missing. Open Setup to download it.")
+            raise LlmUnavailable(f"The {self.label} is missing. Open Setup to download it.")
         port = _free_port()
-        plan = plan_launch(model, port, self._hw_scan(), self._settings())
+        plan = plan_launch(model, port, self._hw_scan(), self._settings(), self._extra_args())
         self._log_dir.mkdir(parents=True, exist_ok=True)
         self._log_file = open(self._log_dir / "llama-server.log", "ab")
         kwargs: dict[str, Any] = {}
@@ -287,9 +293,10 @@ class LlmLifecycle:
             await self._stop()
 
     # --- inference ----------------------------------------------------------
-    async def chat_text(self, system: str, user: str, *, max_tokens: int = 160,
+    async def chat_text(self, system: str, user: Any, *, max_tokens: int = 160,
                         temperature: float = 0.0, json_object: bool = False) -> tuple[str, str, dict]:
-        """One chat turn. Returns (thinking, answer, usage); <think> blocks are split off."""
+        """One chat turn. Returns (thinking, answer, usage); <think> blocks are split off.
+        `user` is text, or a list of OpenAI content parts (text and image_url) for a vision model."""
         async with self.session() as base:
             started = time.monotonic()
             payload: dict[str, Any] = {

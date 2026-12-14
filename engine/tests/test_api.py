@@ -271,3 +271,65 @@ def test_phase3_code_endpoints(client, project):
     assert res["changed"] and res["saved"]                     # the unsaved edit was committed first
     assert (project / "src" / "main.py").read_text() == "print('hi')\n"
     assert client.post(f"/api/projects/{pid}/rollback", headers=H, json={"commit": "../../etc"}).status_code == 422
+
+
+def _wait_job(client, job_id, tries=200):
+    import time as _t
+    for _ in range(tries):
+        job = client.get(f"/api/jobs/{job_id}", headers=H).json()
+        if job["status"] != "running":
+            return job
+        _t.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def test_phase4_hub_endpoints(client, tmp_path, paths):
+    status = client.get("/api/ocr/status", headers=H).json()
+    assert "rapidocr" in status["backends"] and "markdown" in status["formats"]
+    assert client.post("/api/ocr/run", headers=H, json={"path": "relative.pdf"}).status_code == 400
+    assert client.post("/api/ocr/run", headers=H, json={"path": str(tmp_path / "gone.pdf")}).status_code == 404
+
+    docs = tmp_path / "kb"
+    docs.mkdir()
+    (docs / "faq.md").write_text("Refunds are processed within 7 working days.")
+    # The data folder itself cannot be indexed.
+    assert client.post("/api/rag/sources", headers=H, json={"path": str(paths.root)}).status_code == 400
+    src = client.post("/api/rag/sources", headers=H, json={"path": str(docs), "watch": True}).json()
+    job = client.post(f"/api/rag/sources/{src['id']}/index", headers=H).json()
+    done = _wait_job(client, job["id"])
+    assert done["status"] == "done" and done["result"]["indexed"] == 1
+    hits = client.post("/api/rag/search", headers=H, json={"query": "refund days"}).json()
+    assert hits[0]["name"] == "faq.md"
+    answer = client.post("/api/rag/ask", headers=H, json={"query": "refund days"}).json()
+    assert answer["passages"]                      # no local model in tests: passages only
+
+    catalog = client.get("/api/mcp/catalog", headers=H).json()
+    assert {"github", "postgres", "playwright", "notion"} <= {c["name"] for c in catalog}
+    assert client.put("/api/mcp/servers", headers=H, json={"name": "Bad!", "command": "npx"}).status_code == 400
+
+    macro = client.put("/api/macros", headers=H, json={"name": "Ping", "steps": [
+        {"type": "notify", "text": "hello {{inputs.who}}"}], "inputs": ["who"]}).json()
+    job = client.post(f"/api/macros/{macro['id']}/run", headers=H, json={"inputs": {"who": "Asha"}}).json()
+    run = _wait_job(client, job["id"])["result"]
+    assert run["status"] == "completed" and run["log"][0]["output"]["text"] == "hello Asha"
+
+    trig = client.post("/api/triggers", headers=H, json={"name": "nightly", "kind": "cron",
+                                                         "spec": {"cron": "0 2 * * *"},
+                                                         "action": {"macro_id": macro["id"]}}).json()
+    assert client.get("/api/triggers", headers=H).json()[0]["next_fire"]
+    assert client.post("/api/triggers", headers=H, json={"name": "x", "kind": "cron", "spec": {"cron": "bad"},
+                                                         "action": {"macro_id": "m"}}).status_code == 400
+    assert client.delete(f"/api/triggers/{trig['id']}", headers=H).json() == {"ok": True}
+
+    api = {"openapi": "3.0.0", "servers": [{"url": "https://api.example.com"}],
+           "paths": {"/ping": {"get": {"operationId": "ping"}}}}
+    conn = client.post("/api/connectors/import-openapi", headers=H, json={"name": "demo", "document": api}).json()
+    assert conn["operations"][0]["id"] == "ping"
+
+    dash = client.get("/api/dashboard", headers=H).json()
+    assert "totals" in dash and "slots" in dash
+    board = client.get("/api/board", headers=H).json()
+    assert "savings" in board
+    export = client.post("/api/board/export", headers=H).json()
+    assert Path(export["file"]).parent == paths.exports
+    assert client.post("/api/arena", headers=H, json={"prompt": "hi", "slots": ["only-one"]}).status_code == 422

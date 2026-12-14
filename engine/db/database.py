@@ -53,6 +53,12 @@ class Database:
         rows = self.query(sql, params)
         return rows[0] if rows else None
 
+    def executescript(self, script: str) -> None:
+        """Run DDL (CREATE TABLE ... ; ...). executescript commits on its own, so it never runs inside
+        transaction()."""
+        with self._lock:
+            self._conn.executescript(script)
+
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         with self._lock:

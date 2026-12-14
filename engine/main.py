@@ -45,7 +45,13 @@ from core.events import EventHub  # noqa: E402
 from core.vault import Cipher, Vault, VaultError, default_cipher  # noqa: E402
 from db.checkpoint import Checkpoints  # noqa: E402
 from db.database import Database  # noqa: E402
-from routes import ai as ai_routes, code as code_routes, setup as setup_routes  # noqa: E402
+from connectors.custom_builder import BuilderError, ConnectorStore, MacroStore, SAFE_METHODS, StepDenied  # noqa: E402
+from connectors.mcp_client import McpDenied, McpError, McpHub, tool_tier  # noqa: E402
+from connectors.triggers import TriggerError, TriggerManager  # noqa: E402
+from core.analytics import Analytics  # noqa: E402
+from routes import ai as ai_routes, code as code_routes, hub as hub_routes, setup as setup_routes  # noqa: E402
+from tools.ocr_pipeline import OcrError, OcrPipeline, OcrUnavailable, image_part  # noqa: E402
+from workspace.rag_vault import RagVault, VaultIndexError  # noqa: E402
 from workspace import ponytail  # noqa: E402
 from workspace.ast_map import RepoMap  # noqa: E402
 from workspace.git_worktree import Git  # noqa: E402
@@ -117,6 +123,46 @@ class _Snapshots:
         return None
 
 
+class _CloudVision:
+    """Stage 3 OCR through a cloud worker slot that accepts images."""
+
+    def __init__(self, engine: "Engine"):
+        self.engine = engine
+
+    def available(self) -> bool:
+        return self.engine.vision_slot() is not None
+
+    async def __call__(self, png: bytes, prompt: str) -> str:
+        slot = self.engine.vision_slot()
+        if slot is None:
+            raise OcrUnavailable("No cloud model that reads images is set up")
+        result = await self.engine.pool.call(slot, [{"role": "user", "content": [
+            {"type": "text", "text": prompt}, image_part(png)]}], role="vision", project_tag="OCR", max_tokens=3000)
+        return result.text
+
+
+class _LocalVision:
+    """Stage 3 OCR through a local vision GGUF and its --mmproj projector (fully offline)."""
+
+    def __init__(self, engine: "Engine"):
+        self.engine = engine
+
+    def available(self) -> bool:
+        mmproj = self.engine._models_file("ocr_vlm_mmproj")
+        return bool(self.engine.vlm.available()[0] and mmproj and mmproj.is_file())
+
+    async def __call__(self, png: bytes, prompt: str) -> str:
+        part = image_part(png)
+        _thinking, answer, usage = await self.engine.vlm.chat_text(
+            "You read document images carefully.", [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:{part['mime']};base64,{part['data']}"}}],
+            max_tokens=2000, temperature=0.1)
+        self.engine.pool.log_local_usage(task_id=None, project_tag="OCR", usage=usage, role="vision",
+                                         model="local-vision")
+        return answer
+
+
 class Engine:
     """Everything a request handler needs, created once per launch."""
 
@@ -153,10 +199,141 @@ class Engine:
             worker_rules=lambda project_id: ponytail.worker_rules(self.ponytail_mode(project_id)),
             parallel_runner=self.parallel,
             review_diff=self.review_diff,
+            tools=None,   # set below, once the MCP hub exists
+            tools_per_step=lambda: int(self.db.get_setting("mcp_tools_per_step") or 0),
         )
+        # Phase 4: Smart OCR, RAG Vault, MCP Hub, custom connectors, macros, triggers, analytics.
+        self.vlm = LlmLifecycle(
+            server_path=lambda: bootstrap.llama_server_path(paths),
+            model_path=lambda: self._models_file("ocr_vlm_model"),
+            settings=self.db.settings, log_dir=paths.logs, emit=self.hub.broadcast,
+            extra_args=lambda: ["--mmproj", str(self._models_file("ocr_vlm_mmproj") or "")],
+            label="local vision model",
+        )
+        self.ocr = OcrPipeline(settings=self.db.settings, llm=self.llm, vision_cloud=_CloudVision(self),
+                               vision_local=_LocalVision(self), approve=self._approve_vision, emit=self.hub.broadcast)
+        self.rag = RagVault(self.db, self.ocr, settings=self.db.settings, llm=self.llm, emit=self.hub.broadcast,
+                            protected=(paths.root,))
+        self.mcp = McpHub(self.db, self.vault, approve=self.approvals.request, audit=self.audit)
+        self.orchestrator.tools = self.mcp
+        self.connectors = ConnectorStore(self.db, self.vault, approve=self.approvals.request, audit=self.audit)
+        self.macros = MacroStore(paths.macros, self.db, handlers=self._macro_handlers(), approve=self.approvals.request,
+                                 emit=self.hub.broadcast, is_risky=self._macro_step_risky)
+        self.triggers = TriggerManager(self.db, fire=self._fire_trigger, rag_sources=self.rag.sources,
+                                       rag_changed=self.rag.file_changed, emit=self.hub.broadcast)
+        self.analytics = Analytics(self.db, self.pool, llm=self.llm, exports_dir=paths.exports,
+                                   settings=self.db.settings)
+        self.jobs = hub_routes.Jobs(self.hub.broadcast)
         self._install_task: asyncio.Task | None = None
         self._installer: bootstrap.Installer | None = None
         self._replay_task: asyncio.Task | None = None
+
+    # --- Phase 4 helpers -----------------------------------------------------------
+    def _models_file(self, key: str) -> Path | None:
+        name = self.db.get_setting(key)
+        return self.paths.models / name if name else None
+
+    async def _approve_vision(self, title: str, detail: dict[str, Any]) -> bool:
+        return await self.approvals.request(kind="cloud_vision", title=title, detail=detail, tier="yellow")
+
+    def ocr_local_vision_ready(self) -> bool:
+        return _LocalVision(self).available()
+
+    def vision_slot(self) -> str | None:
+        """The worker slot used for Stage 3 cloud vision: the one chosen in Settings, else the first
+        enabled slot on a provider whose models read images (the primary Guide's slot first)."""
+        chosen = self.db.get_setting("ocr_vision_slot")
+        slots = {s.id: s for s in self.pool.slots() if s.enabled}
+        if chosen:
+            return chosen if chosen in slots else None
+        primary, _secondary = self.guide.guides()
+        order = ([primary] if primary else []) + list(slots)
+        for sid in order:
+            s = slots.get(sid)
+            if s and s.provider in ("openai", "anthropic", "gemini", "openrouter"):
+                return sid
+        return None
+
+    def _macro_step_risky(self, step: dict[str, Any]) -> bool:
+        kind = step.get("type")
+        if kind in ("command", "task"):
+            return True
+        if kind == "http":
+            try:
+                cfg = self.connectors.get(str(step.get("connector")))
+            except Exception:  # noqa: BLE001 - unknown connectors fail at run time anyway
+                return True
+            if cfg["kind"] == "script":
+                return True
+            op = next((o for o in cfg["operations"] if o["id"] == step.get("operation")), None)
+            return op is None or op["method"] not in SAFE_METHODS
+        if kind == "mcp":
+            try:
+                tools = self.mcp.server(str(step.get("server"))).tools
+            except Exception:  # noqa: BLE001
+                return True
+            meta = next((t for t in tools if t["name"] == step.get("tool")), None)
+            return meta is None or tool_tier(meta) != "green"
+        return False
+
+    def _macro_handlers(self) -> dict[str, Callable[[dict[str, Any], dict[str, Any]], Any]]:
+        async def http(step: dict, ctx: dict) -> Any:
+            return await self.connectors.call(step["connector"], step.get("operation"), params=step.get("params"),
+                                              body=step.get("body"), preapproved=bool(ctx.get("preapproved")))
+
+        async def mcp(step: dict, ctx: dict) -> Any:
+            return await self.mcp.call(step["server"], step["tool"], step.get("arguments") or {})
+
+        async def command(step: dict, ctx: dict) -> Any:
+            res = await self.sandbox(step["project_id"]).run(
+                step["command"], timeout=float(self.db.get_setting("command_timeout") or 600))
+            if res.get("exit_code") not in (0, None) or res.get("timed_out"):
+                raise RuntimeError(f"exit code {res.get('exit_code')}: {res.get('output', '')[-300:]}")
+            return {"exit_code": res["exit_code"], "text": res["output"][-4000:]}
+
+        async def ocr(step: dict, ctx: dict) -> Any:
+            out = await self.ocr.run(step["path"], fmt=step.get("format") or None,
+                                     interactive=bool(ctx.get("interactive")))
+            if step.get("searchable"):
+                out["searchable"] = await asyncio.to_thread(self.ocr.make_searchable_pdf, step["path"])
+            return {"text": out["text"], "summary": out["summary"], "structured": out.get("structured"),
+                    "searchable": out.get("searchable")}
+
+        async def ocr_batch(step: dict, ctx: dict) -> Any:
+            return await self.ocr.batch(step["folder"], out_format=step.get("out_format") or "xlsx",
+                                        searchable=bool(step.get("searchable")))
+
+        async def searchable_pdf(step: dict, ctx: dict) -> Any:
+            return await asyncio.to_thread(self.ocr.make_searchable_pdf, step["path"])
+
+        async def rag_index(step: dict, ctx: dict) -> Any:
+            return await self.rag.index_source(int(step["source_id"]))
+
+        async def notify(step: dict, ctx: dict) -> Any:
+            await self.hub.broadcast({"type": "notify", "text": str(step.get("text", ""))[:500]})
+            return {"text": step.get("text", "")}
+
+        async def task(step: dict, ctx: dict) -> Any:
+            return await self.orchestrator.start(project_id=step["project_id"], prompt=step["prompt"],
+                                                 project_tag="Macro")
+
+        async def wait(step: dict, ctx: dict) -> Any:
+            await asyncio.sleep(max(0.0, min(float(step.get("seconds") or 1), 300.0)))
+            return {}
+
+        return {"http": http, "mcp": mcp, "command": command, "ocr": ocr, "ocr_batch": ocr_batch,
+                "searchable_pdf": searchable_pdf, "rag_index": rag_index, "notify": notify, "task": task,
+                "wait": wait}
+
+    async def _fire_trigger(self, trigger: dict[str, Any], event: dict[str, Any]) -> Any:
+        action = trigger["action"]
+        if "macro_id" in action:
+            result = await self.macros.run(action["macro_id"], trigger=event.get("kind", "trigger"), context=event,
+                                           interactive=False)
+            if result.status == "failed":
+                raise RuntimeError(next((l.get("error") for l in result.log if l.get("error")), "macro failed"))
+            return result
+        return await self.rag.index_source(int(action["rag_source_id"]))
 
     async def emit(self, event: dict[str, Any]) -> None:
         await self.hub.broadcast(event)
@@ -218,7 +395,12 @@ class Engine:
         return len(rows)
 
     async def audit(self, entry: dict[str, Any]) -> None:
-        row = self.db.add_audit(**entry)
+        known = {"project_id", "tier", "action", "target", "decision", "detail"}
+        extra = {k: v for k, v in entry.items() if k not in known}
+        detail = {**(entry.get("detail") or {}), **extra}
+        row = self.db.add_audit(project_id=entry.get("project_id"), tier=entry.get("tier", "yellow"),
+                                action=entry.get("action", "unknown"), target=entry.get("target"),
+                                decision=entry.get("decision", "auto"), detail=detail)
         await self.hub.broadcast({"type": "audit", "entry": row})
 
     def project(self, project_id: str) -> dict:
@@ -292,6 +474,7 @@ def create_app(
             log.info("%d task(s) were interrupted last time and are paused for resume", interrupted)
         if engine.pool.queued():
             engine.schedule_replay()
+        engine.triggers.start()
         if on_ready:
             on_ready()
         try:
@@ -302,7 +485,11 @@ def create_app(
                 engine.orchestrator.cancel(task_id)
             if engine._replay_task:
                 engine._replay_task.cancel()
+            await engine.jobs.shutdown()
+            await engine.triggers.stop()
+            await engine.mcp.shutdown()
             await engine.llm.shutdown()
+            await engine.vlm.shutdown()
             await engine.pool.close()
             engine.db.close()
 
@@ -332,6 +519,20 @@ def create_app(
     @app.exception_handler(VaultError)
     async def _vault(_req: Request, exc: VaultError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.exception_handler(McpDenied)
+    @app.exception_handler(StepDenied)
+    async def _p4_denied(_req: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": str(exc), "denied": True}, status_code=403)
+
+    @app.exception_handler(OcrError)
+    @app.exception_handler(McpError)
+    @app.exception_handler(BuilderError)
+    @app.exception_handler(TriggerError)
+    @app.exception_handler(VaultIndexError)
+    async def _p4_bad(_req: Request, exc: Exception) -> JSONResponse:
+        status = 503 if isinstance(exc, OcrUnavailable) else 400
+        return JSONResponse({"detail": str(exc)}, status_code=status)
 
     api = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
 
@@ -456,6 +657,7 @@ def create_app(
 
     setup_routes.register(api, engine)
     code_routes.register(api, engine)
+    hub_routes.register(api, engine)
     ai_routes.register(api, engine)
     app.include_router(api)
 

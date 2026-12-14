@@ -65,6 +65,10 @@ class Paths:
     def cache(self) -> Path:
         return self.root / "cache"
 
+    @property
+    def exports(self) -> Path:
+        return self.root / "exports"
+
     def ensure(self) -> None:
         for folder in (self.root, self.bin, self.models, self.quarantine, self.macros, self.worktrees, self.logs):
             folder.mkdir(parents=True, exist_ok=True)

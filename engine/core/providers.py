@@ -96,9 +96,37 @@ def _raise_for(resp: httpx.Response, provider: str) -> None:
     raise ProviderError(f"{provider}: {message}", resp.status_code)
 
 
-def _split(messages: list[dict[str, str]]) -> tuple[str, list[dict[str, str]]]:
-    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-    rest = [m for m in messages if m["role"] != "system"]
+def text_of(content: Any) -> str:
+    """The text of a message's content, which is a string or a list of parts."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(part.get("text", "") for part in content or [] if part.get("type") == "text")
+
+
+def _parts(content: Any, style: str) -> Any:
+    """Render content for a provider. Content is a string, or a list of
+    {"type": "text", "text"} and {"type": "image", "mime", "data" (base64)} parts."""
+    if isinstance(content, str):
+        return content if style != "gemini" else [{"text": content}]
+    out: list[dict[str, Any]] = []
+    for part in content:
+        if part.get("type") == "image":
+            mime, data = part.get("mime", "image/png"), part["data"]
+            if style == "anthropic":
+                out.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}})
+            elif style == "gemini":
+                out.append({"inline_data": {"mime_type": mime, "data": data}})
+            else:
+                out.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
+        else:
+            text = part.get("text", "")
+            out.append({"text": text} if style == "gemini" else {"type": "text", "text": text})
+    return out
+
+
+def _split(messages: list[dict[str, Any]], style: str) -> tuple[str, list[dict[str, Any]]]:
+    system = "\n\n".join(text_of(m["content"]) for m in messages if m["role"] == "system")
+    rest = [{"role": m["role"], "content": _parts(m["content"], style)} for m in messages if m["role"] != "system"]
     return system, rest
 
 
@@ -107,7 +135,7 @@ async def chat(
     *,
     provider: str,
     model: str,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     api_key: str | None,
     base_url: str | None = None,
     max_tokens: int = 2048,
@@ -127,7 +155,7 @@ async def chat(
     started = time.monotonic()
     try:
         if style == "anthropic":
-            system, rest = _split(messages)
+            system, rest = _split(messages, style)
             body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "temperature": temperature,
                                     "messages": rest or [{"role": "user", "content": "(empty)"}]}
             if system:
@@ -140,9 +168,9 @@ async def chat(
             usage = data.get("usage", {})
             tin, tout = int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
         elif style == "gemini":
-            system, rest = _split(messages)
+            system, rest = _split(messages, style)
             body = {
-                "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": m["content"]}
                              for m in rest],
                 "generationConfig": {"maxOutputTokens": max_tokens, "temperature": temperature},
             }
@@ -160,7 +188,8 @@ async def chat(
             usage = data.get("usageMetadata", {})
             tin, tout = int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
         else:
-            body = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+            body = {"model": model, "messages": [{"role": m["role"], "content": _parts(m["content"], style)}
+                                                 for m in messages], "max_tokens": max_tokens, "temperature": temperature}
             if json_mode:
                 body["response_format"] = {"type": "json_object"}
             headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -182,7 +211,7 @@ async def chat(
     except ValueError as exc:
         raise ProviderError(f"{spec['label']}: unreadable response") from exc
     if not tin:
-        tin = estimate_tokens("".join(m["content"] for m in messages))
+        tin = estimate_tokens("".join(text_of(m["content"]) for m in messages))
     if not tout:
         tout = estimate_tokens(text)
     return ChatResult(text=text, input_tokens=tin, output_tokens=tout,

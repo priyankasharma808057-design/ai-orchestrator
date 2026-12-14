@@ -12,3 +12,15 @@ tree-sitter-javascript>=0.25,<0.26
 tree-sitter-typescript>=0.23,<0.24
 tree-sitter-rust>=0.24,<0.25
 tree-sitter-go>=0.25,<0.26
+# Smart OCR (Phase 4). No PyTorch, TensorFlow, EasyOCR or PaddlePaddle: ONNX Runtime on the CPU only.
+pymupdf>=1.26
+rapidocr-onnxruntime>=1.2.3,<2
+openpyxl>=3.1,<4
+pillow>=10
+# Windows' built-in OCR engine (optional; uses the OCR language packs installed in Windows Settings).
+winrt-runtime>=2.3; sys_platform == "win32"
+winrt-Windows.Foundation>=2.3; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=2.3; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=2.3; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=2.3; sys_platform == "win32"
+winrt-Windows.Globalization>=2.3; sys_platform == "win32"
