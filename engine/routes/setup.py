@@ -56,14 +56,15 @@ def register(api: APIRouter, engine: "Engine") -> None:
             raise HTTPException(409, "Setup is already running")
         settings = engine.db.settings()
         reqs = bootstrap.check(engine.paths, settings)
-        wanted = [r.id for r in reqs if r.status in ("missing", "error")]
+        # Voice input is opt-in: it is only installed when asked for by id.
+        wanted = [r.id for r in reqs if r.status in ("missing", "error") and r.id != "voice"]
         if body and body.ids:
             unknown = set(body.ids) - {r.id for r in reqs}
             if unknown:
                 raise HTTPException(400, f"Unknown requirement(s): {', '.join(sorted(unknown))}")
             wanted = [i for i in body.ids if i in {r.id for r in reqs}]
         # System runtimes first: llama-server needs the VC++ runtime.
-        order = ["vcredist", "webview2", "git", "venv", "llama", "model"]
+        order = ["vcredist", "webview2", "git", "venv", "llama", "model", "voice"]
         wanted = sorted(wanted, key=lambda i: order.index(i) if i in order else 99)
         engine.start_install(wanted)
         return {"started": wanted}

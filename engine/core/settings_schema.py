@@ -94,6 +94,16 @@ def _slot_id(v: Any) -> str:
     return v
 
 
+def _language(v: Any) -> str:
+    if not isinstance(v, str) or not re.fullmatch(r"auto|[a-z]{2,3}", v):
+        raise SettingError("must be auto or a language code such as en or hi")
+    return v
+
+
+def _quick_slot(v: Any) -> str:
+    return "local" if v == "local" else _slot_id(v)
+
+
 def _prices(v: Any) -> dict:
     if not isinstance(v, dict):
         raise SettingError("must be an object of model -> [input, output] USD per 1M tokens")
@@ -141,6 +151,13 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "ocr_vlm_model": ("", _model_file),
     "ocr_vlm_mmproj": ("", _model_file),
     "mcp_tools_per_step": (3, _int_range(0, 5)),
+    # Phase 5: desktop companions, voice and the browser bridge.
+    "voice_model": ("base", _choice("tiny", "base", "small")),
+    "voice_language": ("auto", _language),
+    "quick_slot": ("", _quick_slot),
+    "bridge_enabled": (False, _bool),
+    "bridge_port": (47821, _int_range(1024, 65535)),
+    "bridge_network_logs": (False, _bool),
 }
 
 

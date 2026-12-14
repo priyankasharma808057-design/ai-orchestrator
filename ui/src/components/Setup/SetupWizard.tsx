@@ -21,7 +21,15 @@ export function percentOf(p?: SetupProgress): number | null {
   return null;
 }
 
-export function RequirementRow({ req, progress }: { req: Requirement; progress?: SetupProgress }) {
+export function RequirementRow({
+  req,
+  progress,
+  onInstall,
+}: {
+  req: Requirement;
+  progress?: SetupProgress;
+  onInstall?: (id: string) => void;
+}) {
   const pct = percentOf(progress);
   const busy = progress && !["ok", "error", "cancelled"].includes(progress.status);
   return (
@@ -36,6 +44,15 @@ export function RequirementRow({ req, progress }: { req: Requirement; progress?:
           <div className="truncate text-[12px] text-muted">{progress?.message ?? req.detail}</div>
         </div>
         {progress?.status === "error" && <span className="text-[12px] text-danger">failed</span>}
+        {onInstall && !req.required && !busy && (req.status === "missing" || req.status === "error") && (
+          <button
+            type="button"
+            onClick={() => onInstall(req.id)}
+            className="h-7 shrink-0 rounded-md px-2 text-[12px] font-medium text-accent-soft ring-1 ring-accent/30 hover:bg-accent/10"
+          >
+            Install
+          </button>
+        )}
       </div>
       {progress?.download && (
         <div className="mt-2">
@@ -138,7 +155,8 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
 
   const hw = state.hardware;
   const installing = state.installing;
-  const missing = state.requirements.filter((r) => r.status === "missing" || r.status === "error");
+  // Voice input is opt-in: it has its own Install button and isn't part of "Install missing".
+  const missing = state.requirements.filter((r) => (r.status === "missing" || r.status === "error") && r.id !== "voice");
 
   return (
     <Backdrop>
@@ -168,7 +186,7 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
             {state.requirements.map((r) => (
               <Fragment key={r.id}>
                 {r.id === "model" && <SutraLoader active={Boolean(setupProgress.model) || installing} />}
-                <RequirementRow req={r} progress={setupProgress[r.id]} />
+                <RequirementRow req={r} progress={setupProgress[r.id]} onInstall={installing ? undefined : (id) => void install([id])} />
               </Fragment>
             ))}
           </ul>

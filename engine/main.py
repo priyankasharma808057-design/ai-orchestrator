@@ -49,7 +49,10 @@ from connectors.custom_builder import BuilderError, ConnectorStore, MacroStore, 
 from connectors.mcp_client import McpDenied, McpError, McpHub, tool_tier  # noqa: E402
 from connectors.triggers import TriggerError, TriggerManager  # noqa: E402
 from core.analytics import Analytics  # noqa: E402
-from routes import ai as ai_routes, code as code_routes, hub as hub_routes, setup as setup_routes  # noqa: E402
+from core.bridge import Bridge  # noqa: E402
+from core.voice import Voice  # noqa: E402
+from routes import ai as ai_routes, code as code_routes, desktop as desktop_routes, hub as hub_routes  # noqa: E402
+from routes import setup as setup_routes  # noqa: E402
 from tools.ocr_pipeline import OcrError, OcrPipeline, OcrUnavailable, image_part  # noqa: E402
 from workspace.rag_vault import RagVault, VaultIndexError  # noqa: E402
 from workspace import ponytail  # noqa: E402
@@ -224,6 +227,12 @@ class Engine:
         self.analytics = Analytics(self.db, self.pool, llm=self.llm, exports_dir=paths.exports,
                                    settings=self.db.settings)
         self.jobs = hub_routes.Jobs(self.hub.broadcast)
+        # Phase 5: push-to-talk voice and the browser DevTools bridge.
+        self.voice = Voice(binary=lambda: bootstrap.whisper_path(paths), models_dir=paths.models / "whisper",
+                           scratch=paths.cache / "voice", settings=self.db.settings)
+        self.bridge = Bridge(paths.data / "bridge.key", settings=self.db.settings, emit=self.hub.broadcast,
+                             extra_ids=[e.strip() for e in os.environ.get("SUTRA_EXTENSION_IDS", "").split(",")
+                                        if e.strip()])
         self._install_task: asyncio.Task | None = None
         self._installer: bootstrap.Installer | None = None
         self._replay_task: asyncio.Task | None = None
@@ -475,6 +484,7 @@ def create_app(
         if engine.pool.queued():
             engine.schedule_replay()
         engine.triggers.start()
+        await engine.bridge.sync()
         if on_ready:
             on_ready()
         try:
@@ -487,6 +497,7 @@ def create_app(
                 engine._replay_task.cancel()
             await engine.jobs.shutdown()
             await engine.triggers.stop()
+            await engine.bridge.stop()
             await engine.mcp.shutdown()
             await engine.llm.shutdown()
             await engine.vlm.shutdown()
@@ -564,6 +575,8 @@ def create_app(
             engine.db.set_setting(key, value)
         if clean:
             await engine.hub.broadcast({"type": "settings", "settings": engine.db.settings()})
+        if any(k.startswith("bridge_") for k in clean):
+            await engine.bridge.sync()
         return engine.db.settings()
 
     # --- projects ----------------------------------------------------------
@@ -659,6 +672,7 @@ def create_app(
     code_routes.register(api, engine)
     hub_routes.register(api, engine)
     ai_routes.register(api, engine)
+    desktop_routes.register(api, engine)
     app.include_router(api)
 
     # --- websocket ----------------------------------------------------------

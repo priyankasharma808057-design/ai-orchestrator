@@ -62,6 +62,9 @@ LLAMA_ASSETS = {
     "vulkan": re.compile(r"^llama-b\d+-bin-win-vulkan-x64\.zip$"),
 }
 
+WHISPER_REPO = "ggml-org/whisper.cpp"
+WHISPER_ASSET = re.compile(r"^whisper-bin-x64\.zip$")
+
 WEBVIEW2_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -139,16 +142,38 @@ def find_in(folder: Path, name: str) -> Path | None:
 
 def git_executable(paths: Paths) -> str | None:
     """Bundled MinGit first, then a git on PATH."""
-    bundled = paths.bin / "mingit" / "cmd" / f"git{EXE}"
-    if bundled.is_file():
-        return str(bundled)
+    for root in (paths.bin, app_bin()):
+        bundled = root / "mingit" / "cmd" / f"git{EXE}"
+        if bundled.is_file():
+            return str(bundled)
     return shutil.which("git")
 
 
+def app_bin() -> Path:
+    """The app folder's bin/: a portable build can ship llama.cpp, whisper.cpp and MinGit there."""
+    from core.config import resolve_app_dir
+
+    return resolve_app_dir() / "bin"
+
+
 def llama_server_path(paths: Paths) -> Path | None:
-    return find_in(paths.bin / "llama", f"llama-server{EXE}") or (
+    return find_in(paths.bin / "llama", f"llama-server{EXE}") or find_in(app_bin() / "llama", f"llama-server{EXE}") or (
         Path(shutil.which("llama-server")) if shutil.which("llama-server") else None
     )
+
+
+def whisper_dirs(paths: Paths) -> list[Path]:
+    return [paths.bin / "whisper", app_bin() / "whisper"]
+
+
+def whisper_path(paths: Paths) -> Path | None:
+    for folder in whisper_dirs(paths):
+        for name in (f"whisper-cli{EXE}", f"whisper{EXE}"):
+            found = find_in(folder, name)
+            if found:
+                return found
+    on_path = shutil.which("whisper-cli")
+    return Path(on_path) if on_path else None
 
 
 def venv_python(paths: Paths) -> Path:
@@ -203,6 +228,16 @@ def check(paths: Paths, settings: dict[str, Any]) -> list[Requirement]:
     server = llama_server_path(paths)
     reqs.append(Requirement("llama", "Local model server (llama.cpp)", "ok" if server else "missing",
                             str(server) if server else "Runs the offline Watchdog model on demand"))
+
+    from core import voice
+
+    whisper = whisper_path(paths)
+    vmodel = paths.models / "whisper" / voice.VOICE_MODELS.get(settings.get("voice_model") or "base",
+                                                               voice.VOICE_MODELS["base"])["file"]
+    voice_ok = whisper is not None and vmodel.is_file()
+    reqs.append(Requirement("voice", "Voice input (whisper.cpp)", "ok" if voice_ok else "missing",
+                            f"{vmodel.name}, offline" if voice_ok
+                            else "Optional: push-to-talk in the quick bar, transcribed on this PC", required=False))
 
     url = settings.get("llm_url") or DEFAULT_LLM_URL
     gguf = model_file(paths, url)
@@ -386,6 +421,28 @@ class Installer:
             raise SetupError(f"The downloaded file is not a usable model: {exc}") from exc
         await self._status("model", "ok", f"{info.name or dest.name} is ready", sha256=sha)
 
+    async def install_voice(self) -> None:
+        from core import voice
+
+        if IS_WINDOWS and not whisper_path(self.paths):
+            name, url = await latest_asset_url(self._http(), WHISPER_REPO, WHISPER_ASSET)
+            archive = await self._download("voice", url, self.paths.cache / name)
+            await self._status("voice", "installing", "Unpacking whisper.cpp")
+            target = self.paths.bin / "whisper"
+            if target.exists():
+                await asyncio.to_thread(remove_tree, target)
+            await asyncio.to_thread(safe_extract, archive, target)
+            archive.unlink(missing_ok=True)
+        elif not IS_WINDOWS and not whisper_path(self.paths):
+            raise SetupError("On Linux or macOS, build whisper.cpp and copy whisper-cli into data/bin/whisper")
+        choice = self.settings.get("voice_model") or "base"
+        url = voice.model_url(choice)
+        dest = self.paths.models / "whisper" / voice.VOICE_MODELS.get(choice, voice.VOICE_MODELS["base"])["file"]
+        if not dest.is_file():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            sha = await huggingface_sha256(self._http(), url)
+            await self._download("voice", url, dest, sha=sha)
+
     def _http(self) -> httpx.AsyncClient:
         if self.client is None:
             self.client = httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(30.0, read=60.0))
@@ -396,6 +453,7 @@ class Installer:
         handlers = {
             "vcredist": self.install_vcredist, "webview2": self.install_webview2, "git": self.install_git,
             "venv": self.install_venv, "llama": self.install_llama, "model": self.install_model,
+            "voice": self.install_voice,
         }
         results: dict[str, str] = {}
         try:
