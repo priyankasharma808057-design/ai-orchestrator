@@ -1,13 +1,28 @@
 import { Code2, GitCompare, MonitorPlay } from "lucide-react";
-import { useState } from "react";
 
 import { EmptyState, PaneHeader, cx, formatBytes } from "../ui";
+import { DiffView } from "./DiffView";
+import { PreviewPane } from "./PreviewPane";
 import type { OpenedFile } from "./ThreadPane";
 
-type Tab = "file" | "preview" | "diff";
+export type ViewerTab = "file" | "preview" | "diff";
 
-export function ViewerPane({ file }: { file: OpenedFile | null }) {
-  const [tab, setTab] = useState<Tab>("file");
+export interface OpenedDiff {
+  title: string;
+  diff: string;
+}
+
+export function ViewerPane({
+  file,
+  diff,
+  tab,
+  setTab,
+}: {
+  file: OpenedFile | null;
+  diff: OpenedDiff | null;
+  tab: ViewerTab;
+  setTab: (t: ViewerTab) => void;
+}) {
   const lines = file?.content.split("\n") ?? [];
 
   return (
@@ -38,6 +53,7 @@ export function ViewerPane({ file }: { file: OpenedFile | null }) {
           </div>
         }
       >
+        {tab === "diff" && diff && <span className="truncate text-[11px] text-faint">{diff.title}</span>}
         {tab === "file" && file && (
           <span className="truncate font-mono text-[11px] text-faint">
             {file.path} · {formatBytes(file.size)}
@@ -46,7 +62,7 @@ export function ViewerPane({ file }: { file: OpenedFile | null }) {
         )}
       </PaneHeader>
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className={cx("min-h-0 flex-1", tab === "file" ? "overflow-auto" : "overflow-hidden")}>
         {tab === "file" &&
           (file ? (
             <pre className="selectable min-w-max py-2 font-mono text-[12.5px] leading-[1.6]">
@@ -69,20 +85,17 @@ export function ViewerPane({ file }: { file: OpenedFile | null }) {
               }
             />
           ))}
-        {tab === "preview" && (
-          <EmptyState
-            icon={<MonitorPlay className="size-5" />}
-            title="Live website preview"
-            body="The interactive preview of your running site plugs in here in Phase 4."
-          />
-        )}
-        {tab === "diff" && (
-          <EmptyState
-            icon={<GitCompare className="size-5" />}
-            title="Side-by-side diff"
-            body="Red and green diffs of agent edits, reviewed before they apply, arrive in Phase 4."
-          />
-        )}
+        {tab === "preview" && <PreviewPane />}
+        {tab === "diff" &&
+          (diff ? (
+            <DiffView diff={diff.diff} title={diff.title} />
+          ) : (
+            <EmptyState
+              icon={<GitCompare className="size-5" />}
+              title="No changes to compare yet"
+              body="When an agent edits files, its changes show here side by side, red for removed lines and green for added ones."
+            />
+          ))}
       </div>
     </>
   );

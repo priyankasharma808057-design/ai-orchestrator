@@ -7,3 +7,23 @@ afterEach(() => cleanup());
 if (!("scrollIntoView" in Element.prototype)) {
   Object.defineProperty(Element.prototype, "scrollIntoView", { value: () => {}, writable: true });
 }
+
+// React Flow measures nodes with ResizeObserver and reads transforms with DOMMatrixReadOnly.
+if (!("ResizeObserver" in globalThis)) {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, writable: true });
+}
+if (!("DOMMatrixReadOnly" in globalThis)) {
+  class DOMMatrixStub {
+    m22 = 1;
+    constructor(transform?: string) {
+      const scale = transform?.match(/scale\(([0-9.]+)\)/);
+      if (scale) this.m22 = Number(scale[1]);
+    }
+  }
+  Object.defineProperty(globalThis, "DOMMatrixReadOnly", { value: DOMMatrixStub, writable: true });
+}

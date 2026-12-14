@@ -1,16 +1,19 @@
-import { Activity, ArchiveRestore, GitBranch, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
+import { Activity, ArchiveRestore, GitBranch, KeyRound, Network, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import type { QuarantineEntry } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, EmptyState, PaneHeader, TierBadge, cx, formatBytes } from "../ui";
+import { AgentTree } from "./AgentTree";
 import { CodePanel } from "./CodePanel";
+import type { FocusTask } from "./useFocusTask";
 
-type Tab = "activity" | "code" | "quarantine" | "safety";
+type Tab = "agents" | "activity" | "code" | "quarantine" | "safety";
 
-export function SidePanel() {
-  const [tab, setTab] = useState<Tab>("activity");
+export function SidePanel({ focus }: { focus: FocusTask }) {
+  const [tab, setTab] = useState<Tab>("agents");
   const tabs = [
+    ["agents", "Agents", Network],
     ["activity", "Activity", Activity],
     ["code", "Code", GitBranch],
     ["quarantine", "Quarantine", ArchiveRestore],
@@ -27,19 +30,22 @@ export function SidePanel() {
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
+                title={label}
+                aria-label={label}
                 className={cx(
-                  "flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium tracking-normal",
+                  "flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium tracking-normal",
                   tab === id ? "bg-raised text-fg" : "text-faint hover:text-muted",
                 )}
               >
                 <Icon className="size-3.5" />
-                {label}
+                {tab === id && label}
               </button>
             ))}
           </div>
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "agents" && <AgentTree focus={focus} />}
         {tab === "activity" && <ActivityList />}
         {tab === "code" && <CodePanel />}
         {tab === "quarantine" && <QuarantineList />}
@@ -56,7 +62,7 @@ function ActivityList() {
       <EmptyState
         icon={<Activity className="size-5" />}
         title="No activity yet"
-        body="Logged edits, approvals and denials appear here as they happen. The agent tree joins in Phase 4."
+        body="Logged edits, approvals and denials appear here as they happen."
       />
     );
   }

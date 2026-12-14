@@ -11,7 +11,8 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    // Monaco (about 3 MB) is its own lazy chunk, bundled so diffs work offline.
+    chunkSizeWarningLimit: 3600,
   },
   test: {
     environment: "jsdom",

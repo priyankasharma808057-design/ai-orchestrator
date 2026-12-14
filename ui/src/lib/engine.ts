@@ -40,3 +40,22 @@ export async function pickFolder(): Promise<string | null> {
   const picked = await open({ directory: true, multiple: false, title: "Choose a project folder" });
   return typeof picked === "string" ? picked : null;
 }
+
+export async function pickFile(title = "Choose a file", extensions?: string[]): Promise<string | null> {
+  if (!inTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({
+    directory: false,
+    multiple: false,
+    title,
+    filters: extensions ? [{ name: "Documents", extensions }] : undefined,
+  });
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function pickAnyFolder(title = "Choose a folder"): Promise<string | null> {
+  if (!inTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({ directory: true, multiple: false, title });
+  return typeof picked === "string" ? picked : null;
+}

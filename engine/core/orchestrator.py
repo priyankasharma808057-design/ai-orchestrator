@@ -24,6 +24,7 @@ from typing import Any, Awaitable, Callable, Protocol
 from core.guide import Guide, GuideUnavailable, PlanError
 from core.llm_lifecycle import extract_json
 from core.providers import Offline, ProviderError
+from core.test_counts import test_counts
 from core.watchdog import Watchdog
 from core.worker_pool import AllKeysLimited, BudgetExceeded, WorkerPool
 from db.checkpoint import Checkpoints
@@ -509,6 +510,9 @@ class Orchestrator:
                     self.pool.log_local_usage(task_id=task["id"], project_tag=task["project_tag"],
                                               usage=report["usage"])
                 outcome.reports.append(report)
+                counts = test_counts(res["output"])
+                if counts is not None:
+                    await self._event(task["id"], "tests", step_id=step["id"], command=command[:200], tests=counts)
                 feedback.append(f"$ {command} -> " + Watchdog.for_guide(report))
                 if report["status"] != "success":
                     ok = False

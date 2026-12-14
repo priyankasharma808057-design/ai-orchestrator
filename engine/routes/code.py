@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException
@@ -21,6 +22,11 @@ class PonytailIn(BaseModel):
 
 class RollbackIn(BaseModel):
     commit: str = Field(pattern="^[0-9a-fA-F]{7,40}$")
+
+
+class ForkIn(BaseModel):
+    commit: str = Field(pattern="^[0-9a-fA-F]{7,40}$")
+    name: str = Field(min_length=1, max_length=48)
 
 
 class ReviewIn(BaseModel):
@@ -98,3 +104,18 @@ def register(api: APIRouter, engine: "Engine") -> None:
                             "project_id": project_id, "detail": result})
         engine.repo_maps.invalidate(root)
         return result
+
+    @api.post("/projects/{project_id}/fork")
+    async def fork(project_id: str, body: ForkIn) -> dict:
+        """Timeline Fork: a new project folder that starts from one checkpoint."""
+        source = engine.project(project_id)
+        try:
+            path, branch = await engine.git.fork(root_of(project_id), body.commit, body.name)
+        except GitError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        new_id = uuid.uuid4().hex
+        engine.db.execute("INSERT INTO projects(id, name, root_path) VALUES(?, ?, ?)",
+                          (new_id, f"{source['name']} ({body.name.strip()})", str(path)))
+        await engine.audit({"tier": "green", "action": "fork", "target": str(path), "decision": "auto",
+                            "project_id": project_id, "detail": {"commit": body.commit, "branch": branch}})
+        return {"project": engine.project(new_id), "branch": branch, "path": str(path)}

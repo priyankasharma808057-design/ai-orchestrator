@@ -307,3 +307,18 @@ def test_review_blocks_risky_edit_then_worker_fixes_it(db, vault, paths, project
     assert task["status"] == "completed"
     assert (project / "src" / "main.py").read_text() == "print(2)\n"
     assert "eval/exec of dynamic code" in json.dumps(rig.provider.calls[-1]["body"])
+
+
+@needs_git
+def test_timeline_fork_starts_a_sibling_folder_from_a_checkpoint(git, project):
+    base = run(git.ensure_repo(project))["baseline"]
+    (project / "src" / "main.py").write_text("print('later')\n")
+    run(git.snapshot(str(project), "[sutra] later edit"))
+    path, branch = run(git.fork(project, base, "try again"))
+    assert branch == "sutra/fork-try-again" and path.parent == project.parent
+    assert (path / "src" / "main.py").read_text() == "print('hi')\n"            # the checkpoint's files
+    assert (project / "src" / "main.py").read_text() == "print('later')\n"      # original untouched
+    path2, branch2 = run(git.fork(project, base, "try again"))
+    assert branch2 == "sutra/fork-try-again-2" and path2 != path
+    with pytest.raises(GitError):
+        run(git.fork(project, "zzz; rm", "x"))

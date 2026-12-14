@@ -202,6 +202,28 @@ class Git:
             await self.run(root, "worktree", "add", "-q", "-B", branch, str(path), "HEAD")
         return path, branch
 
+    async def fork(self, root: str | Path, commit: str, name: str) -> tuple[Path, str]:
+        """Timeline Fork: check out `commit` into a new folder beside the project, on its own branch,
+        so another path can be tried from that point while the original stays exactly as it is."""
+        self._check_ref(commit)
+        root = Path(root)
+        slug = _safe_name(name)
+        branch = f"{BRANCH_PREFIX}fork-{slug}"
+        async with self._lock(root):
+            await self.run(root, "cat-file", "-e", f"{commit}^{{commit}}")
+            code, _, _ = await self.run(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False)
+            n = 2
+            while code == 0:
+                branch = f"{BRANCH_PREFIX}fork-{slug}-{n}"
+                code, _, _ = await self.run(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}",
+                                            check=False)
+                n += 1
+            target = root.parent / f"{root.name}-{branch.removeprefix(BRANCH_PREFIX)}"
+            while target.exists():
+                target = target.with_name(target.name + "-x")
+            await self.run(root, "worktree", "add", "-q", "-b", branch, str(target), commit)
+        return target, branch
+
     async def merge_worktree(self, root: str | Path, branch: str, *, resolver: Resolver | None = None,
                              message: str | None = None) -> MergeResult:
         """Merge a strand's branch into the project's current branch."""

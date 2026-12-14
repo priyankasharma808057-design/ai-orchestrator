@@ -18,6 +18,25 @@ import type {
   TaskDetail,
   WorkersState,
 } from "./types";
+import type {
+  ArenaRun,
+  BoardData,
+  Connector,
+  ConnectorPreset,
+  DashboardData,
+  Job,
+  Macro,
+  MacroRun,
+  McpCatalogItem,
+  McpServer,
+  OcrStatus,
+  OpenRouterBalance,
+  RagAnswer,
+  RagHit,
+  RagOverview,
+  RagSource,
+  Trigger,
+} from "./hub";
 
 export class EngineError extends Error {
   constructor(
@@ -167,4 +186,67 @@ export class EngineClient {
     this.request<{ commit: string; diff: string }>("GET", `/api/projects/${pid}/history/${commit}`);
   rollback = (pid: string, commit: string) =>
     this.request<{ commit: string; saved: string | null; changed: boolean }>("POST", `/api/projects/${pid}/rollback`, { commit });
+
+  fork = (pid: string, commit: string, name: string) =>
+    this.request<{ project: Project; branch: string; path: string }>("POST", `/api/projects/${pid}/fork`, { commit, name });
+
+  // --- Phase 4: jobs, OCR, vault, MCP hub, automation, analytics ----------------------
+  jobs = () => this.request<Job[]>("GET", "/api/jobs");
+  job = (id: string) => this.request<Job>("GET", `/api/jobs/${id}`);
+  cancelJob = (id: string) => this.request("POST", `/api/jobs/${id}/cancel`);
+
+  ocrStatus = () => this.request<OcrStatus>("GET", "/api/ocr/status");
+  ocrRun = (body: { path: string; format?: string | null; escalate?: boolean; offline?: boolean; instructions?: string; searchable?: boolean; ocr_all?: boolean }) =>
+    this.request<Job>("POST", "/api/ocr/run", body);
+  makeSearchable = (path: string) => this.request<Job>("POST", "/api/ocr/searchable", { path });
+  ocrBatch = (body: { folder: string; out_format: "xlsx" | "csv"; recursive?: boolean; escalate?: boolean; searchable?: boolean }) =>
+    this.request<Job>("POST", "/api/ocr/batch", body);
+
+  rag = () => this.request<RagOverview>("GET", "/api/rag");
+  addRagSource = (path: string, recursive = true, watch = false) =>
+    this.request<RagSource>("POST", "/api/rag/sources", { path, recursive, watch });
+  removeRagSource = (id: number) => this.request("DELETE", `/api/rag/sources/${id}`);
+  indexRagSource = (id: number, force = false) => this.request<Job>("POST", `/api/rag/sources/${id}/index${force ? "?force=true" : ""}`);
+  ragSearch = (query: string, k = 8) => this.request<RagHit[]>("POST", "/api/rag/search", { query, k });
+  ragAsk = (query: string, k = 6) => this.request<RagAnswer>("POST", "/api/rag/ask", { query, k });
+
+  mcpCatalog = () => this.request<McpCatalogItem[]>("GET", "/api/mcp/catalog");
+  mcpServers = () => this.request<McpServer[]>("GET", "/api/mcp/servers");
+  mcpInstall = (name: string, params: Record<string, string> = {}) =>
+    this.request<McpServer>("POST", "/api/mcp/install", { name, params });
+  mcpStart = (name: string) => this.request<McpServer>("POST", `/api/mcp/servers/${encodeURIComponent(name)}/start`);
+  mcpStop = (name: string) => this.request("POST", `/api/mcp/servers/${encodeURIComponent(name)}/stop`);
+  mcpRefresh = (name: string) => this.request<McpServer>("POST", `/api/mcp/servers/${encodeURIComponent(name)}/refresh`);
+  mcpRemove = (name: string) => this.request("DELETE", `/api/mcp/servers/${encodeURIComponent(name)}`);
+
+  connectors = () => this.request<Connector[]>("GET", "/api/connectors");
+  connectorPresets = () => this.request<ConnectorPreset[]>("GET", "/api/connectors/presets");
+  installPreset = (name: string) => this.request<Connector>("POST", `/api/connectors/presets/${encodeURIComponent(name)}`);
+  saveConnector = (cfg: Partial<Connector> & Record<string, unknown>) => this.request<Connector>("PUT", "/api/connectors", cfg);
+  importOpenApi = (name: string, document: string, base_url?: string) =>
+    this.request<Connector>("POST", "/api/connectors/import-openapi", { name, document, base_url: base_url || null });
+  removeConnector = (name: string) => this.request("DELETE", `/api/connectors/${encodeURIComponent(name)}`);
+  callConnector = (name: string, operation: string | null, params: Record<string, unknown> = {}, body?: unknown) =>
+    this.request<{ ok: boolean; status: number; json?: unknown; text?: string }>("POST", `/api/connectors/${encodeURIComponent(name)}/call`, { operation, params, body });
+
+  macros = () => this.request<Macro[]>("GET", "/api/macros");
+  saveMacro = (m: Partial<Macro>) => this.request<Macro>("PUT", "/api/macros", m);
+  removeMacro = (id: string) => this.request("DELETE", `/api/macros/${encodeURIComponent(id)}`);
+  runMacro = (id: string, inputs: Record<string, unknown> = {}) =>
+    this.request<Job<MacroRun>>("POST", `/api/macros/${encodeURIComponent(id)}/run`, { inputs });
+
+  triggers = () => this.request<Trigger[]>("GET", "/api/triggers");
+  addTrigger = (t: Omit<Trigger, "id">) => this.request<Trigger>("POST", "/api/triggers", t);
+  updateTrigger = (id: number, t: Omit<Trigger, "id">) => this.request<Trigger>("PUT", `/api/triggers/${id}`, t);
+  removeTrigger = (id: number) => this.request("DELETE", `/api/triggers/${id}`);
+
+  dashboard = (days = 30) => this.request<DashboardData>("GET", `/api/dashboard?days=${days}`);
+  openRouter = () => this.request<OpenRouterBalance[]>("GET", "/api/dashboard/openrouter");
+  board = (days = 30) => this.request<BoardData>("GET", `/api/board?days=${days}`);
+  exportTraces = (days = 30) => this.request<{ file: string; tasks: number; masked_values: number }>("POST", `/api/board/export?days=${days}`);
+  arena = (prompt: string, slots: string[], system?: string) =>
+    this.request<ArenaRun>("POST", "/api/arena", { prompt, slots, system: system || null });
+  arenaRuns = () => this.request<ArenaRun[]>("GET", "/api/arena/runs");
+  rateArena = (id: string, slot: string, score: number) => this.request("POST", `/api/arena/runs/${id}/rate`, { slot, score });
+  exportArena = () => this.request<{ file: string; runs: number }>("POST", "/api/arena/export");
 }

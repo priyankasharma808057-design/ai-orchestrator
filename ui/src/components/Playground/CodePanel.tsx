@@ -1,4 +1,4 @@
-import { GitCommitHorizontal, History, RotateCcw, ScanSearch } from "lucide-react";
+import { GitCommitHorizontal, GitFork, History, RotateCcw, ScanSearch } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import type { AuditReport, CommitInfo, PonytailMode } from "../../lib/types";
@@ -22,7 +22,8 @@ export function timeAgo(seconds: number, now = Date.now() / 1000): string {
 
 /** Phase 3 tools for the active project: Ponytail mode, quality audit, git history with restore. */
 export function CodePanel() {
-  const { client, project, subscribe } = useEngine();
+  const { client, project, subscribe, refreshProjects, selectProject } = useEngine();
+  const [note, setNote] = useState<string | null>(null);
   const [mode, setMode] = useState<PonytailMode | null>(null);
   const [commits, setCommits] = useState<CommitInfo[]>([]);
   const [hasGit, setHasGit] = useState(true);
@@ -82,6 +83,23 @@ export function CodePanel() {
     try {
       await client.rollback(project.id, c.commit);
       await refresh();
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const fork = async (c: CommitInfo) => {
+    setBusy(c.commit);
+    setError(null);
+    setNote(null);
+    try {
+      const name = c.subject.replace(/^\[sutra\]\s*/, "").slice(0, 40) || c.short;
+      const r = await client.fork(project.id, c.commit, name);
+      await refreshProjects();
+      setNote(`Forked into ${r.path} on branch ${r.branch}. Opened it as ${r.project.name}.`);
+      selectProject(r.project.id);
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
@@ -180,6 +198,16 @@ export function CodePanel() {
                     {c.stat ? ` · ${c.stat}` : ""}
                   </div>
                 </div>
+                <Button
+                  aria-label={`Fork from ${c.short}`}
+                  title="Try another path from here in a new sibling folder. This project stays as it is."
+                  onClick={() => void fork(c)}
+                  disabled={busy !== null}
+                  className="h-7 px-2 text-[12px]"
+                >
+                  <GitFork className="size-3.5" />
+                  Fork
+                </Button>
                 {i > 0 && (
                   <Button
                     aria-label={`Restore ${c.short}`}
@@ -197,6 +225,7 @@ export function CodePanel() {
         )}
       </section>
 
+      {note && <p className="selectable rounded-lg bg-raised px-2.5 py-2 break-words text-muted">{note}</p>}
       {error && <p className="rounded-lg bg-danger/10 px-2.5 py-2 text-danger">{error}</p>}
     </div>
   );

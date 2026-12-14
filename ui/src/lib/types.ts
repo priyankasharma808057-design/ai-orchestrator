@@ -277,7 +277,11 @@ export interface TaskDetail {
 export interface TaskUpdate {
   type: "task.update";
   task_id: string;
-  event: "created" | "plan" | "status" | "step" | "review" | "council";
+  event: "created" | "plan" | "status" | "step" | "review" | "council" | "tests";
+  tests?: { passed: number; failed: number };
+  command?: string;
+  changed?: string[];
+  commit?: string | null;
   status?: string;
   step_id?: string;
   summary?: string;
@@ -322,6 +326,7 @@ export interface SystemInfo {
 }
 
 export type ServerMessage =
+  | import("./hub").HubMessage
   | { type: "hello"; version: string; approvals: Approval[]; settings: Settings }
   | { type: "approval.request"; approval: Approval }
   | { type: "approval.resolved"; id: string; decision: "allow" | "deny" | "timeout" }

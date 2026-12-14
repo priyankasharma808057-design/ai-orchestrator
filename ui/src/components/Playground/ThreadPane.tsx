@@ -112,7 +112,13 @@ function ProjectPicker() {
   );
 }
 
-export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
+export function ThreadPane({
+  onOpen,
+  onOpenDiff,
+}: {
+  onOpen: (file: OpenedFile) => void;
+  onOpenDiff?: (title: string, diff: string) => void;
+}) {
   const { client, project } = useEngine();
   const [entries, setEntries] = useState<Entry[]>([
     { id: "welcome", role: "info", text: `Describe what you want built or changed, or use the tools below.\n\n${HELP}`, mono: true },
@@ -244,7 +250,7 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
               </div>
             )}
             {e.role === "task" && e.taskId ? (
-              <TaskCard taskId={e.taskId} onOpenDiff={(path, diff) => onOpen({ path, content: diff, size: diff.length, truncated: false })} />
+              <TaskCard taskId={e.taskId} onOpenDiff={(path, diff) => (onOpenDiff ? onOpenDiff(path.replace(/\.diff$/, ""), diff) : onOpen({ path, content: diff, size: diff.length, truncated: false }))} />
             ) : (
               <div className={cx("selectable break-words whitespace-pre-wrap", e.mono && "font-mono text-[12px]")}>{e.text}</div>
             )}

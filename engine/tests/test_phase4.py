@@ -808,3 +808,15 @@ def test_telegram_preset_puts_the_token_in_the_path(tmp_path):
     with pytest.raises(BuilderError):
         from connectors.custom_builder import validate_connector
         validate_connector({"name": "x", "base_url": "https://a.example/{secret}", "auth": {"type": "none"}})
+
+
+def test_band_reads_test_runner_summaries():
+    from core.test_counts import test_counts
+
+    assert test_counts("==== 2 failed, 41 passed, 1 skipped in 3.10s ====") == {"passed": 41, "failed": 2}
+    assert test_counts(" Test Files  3 passed (3)\n      Tests  1 failed | 17 passed (18)") == {"passed": 17, "failed": 1}
+    assert test_counts("Tests:       18 passed, 18 total") == {"passed": 18, "failed": 0}
+    assert test_counts("test result: ok. 12 passed; 0 failed; 0 ignored\ntest result: FAILED. 3 passed; 1 failed;") == {
+        "passed": 15, "failed": 1}
+    assert test_counts("\x1b[32m==== 5 passed in 0.2s ====\x1b[0m") == {"passed": 5, "failed": 0}
+    assert test_counts("Compiled successfully") is None

@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { ApprovalModal } from "./components/ApprovalModal/ApprovalModal";
+import { ModelArena } from "./components/Arena/ModelArena";
+import { TheBoard } from "./components/Board/TheBoard";
+import { Dashboard } from "./components/Dashboard/Dashboard";
+import { MCPHub } from "./components/Hub/MCPHub";
 import { Playground } from "./components/Playground/Playground";
 import { SettingsPage } from "./components/Settings/SettingsPage";
 import { SetupWizard } from "./components/Setup/SetupWizard";
@@ -11,7 +15,7 @@ import { EngineClient } from "./lib/api";
 import { watchEngine } from "./lib/engine";
 import type { EngineInfo } from "./lib/types";
 
-const ENABLED: View[] = ["playground", "settings"];
+const ENABLED: View[] = ["playground", "dashboard", "board", "arena", "mcp", "settings"];
 
 function Workspace({ warnings }: { warnings: string[] }) {
   const { settings } = useEngine();
@@ -26,7 +30,19 @@ function Workspace({ warnings }: { warnings: string[] }) {
   return (
     <>
       <AppShell warnings={warnings} view={view} enabled={ENABLED} onNavigate={setView}>
-        {view === "settings" ? <SettingsPage onRepair={() => setWizard("repair")} /> : <Playground />}
+        {view === "settings" ? (
+          <SettingsPage onRepair={() => setWizard("repair")} />
+        ) : view === "dashboard" ? (
+          <Dashboard />
+        ) : view === "board" ? (
+          <TheBoard />
+        ) : view === "arena" ? (
+          <ModelArena />
+        ) : view === "mcp" ? (
+          <MCPHub />
+        ) : (
+          <Playground />
+        )}
       </AppShell>
       {wizard && <SetupWizard force={wizard === "repair"} onClose={() => setWizard(null)} />}
       <ApprovalModal />
