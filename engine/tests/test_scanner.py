@@ -146,7 +146,7 @@ def test_paths_outside_sandbox_are_red(tmp_path):
 
 
 def test_child_env_strips_session_token(monkeypatch):
-    monkeypatch.setenv("ORCH_TOKEN", "secret")
-    monkeypatch.setenv("ORCH_APP_ROOT", "/x")
+    monkeypatch.setenv("SUTRA_TOKEN", "secret")
+    monkeypatch.setenv("SUTRA_DATA_DIR", "/x")
     env = child_env()
-    assert "ORCH_TOKEN" not in env and "ORCH_APP_ROOT" not in env and "PATH" in env
+    assert "SUTRA_TOKEN" not in env and "SUTRA_DATA_DIR" not in env and "PATH" in env

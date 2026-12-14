@@ -31,7 +31,7 @@ export function TierBadge({ tier, label }: { tier: Tier; label?: string }) {
 type Variant = "primary" | "ghost" | "danger" | "subtle";
 
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-accent text-white hover:bg-accent-soft shadow-[0_0_0_1px_rgba(255,255,255,0.06)_inset]",
+  primary: "bg-accent text-[#17120a] font-medium hover:bg-accent-soft shadow-[0_0_0_1px_rgba(255,255,255,0.06)_inset]",
   danger: "bg-danger text-white hover:brightness-110",
   subtle: "bg-raised text-fg ring-1 ring-inset ring-line hover:ring-line-strong",
   ghost: "text-muted hover:text-fg hover:bg-raised",

@@ -53,7 +53,7 @@ export function ConnectScreen({ info, onConnect }: { info: EngineInfo; onConnect
               <div>
                 <div className="text-[15px] font-semibold">Connect to a dev engine</div>
                 <div className="mt-0.5 text-[12.5px] text-muted">
-                  Run <code className="font-mono text-fg">ORCH_DEV=1 python engine/main.py</code> and paste the port and
+                  Run <code className="font-mono text-fg">SUTRA_DEV=1 python engine/main.py</code> and paste the port and
                   token it prints.
                 </div>
               </div>

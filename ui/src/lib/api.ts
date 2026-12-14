@@ -39,7 +39,7 @@ export class EngineClient {
 
   /** Browsers can't set headers on a WebSocket, so the token rides in the subprotocol list. */
   get wsProtocols(): string[] {
-    return ["orchestrator.v1", `token.${this.token}`];
+    return ["sutra.v1", `token.${this.token}`];
   }
 
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -48,7 +48,7 @@ export class EngineClient {
       res = await fetch(`http://127.0.0.1:${this.port}${path}`, {
         method,
         headers: {
-          "X-Orchestrator-Token": this.token,
+          "X-Sutra-Token": this.token,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),

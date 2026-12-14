@@ -1,7 +1,10 @@
-"""Portable APP_ROOT resolution, startup checks and the engine's single-instance lock.
+"""Sutra's data folder, startup checks and the engine's single-instance lock.
 
-Everything the app writes lives under APP_ROOT, the folder that holds the .exe, so
-the whole install can be moved or deleted as one folder.
+Two folders matter:
+- the app folder (SUTRA_APP_DIR): where Sutra.exe and the bundled engine live. Read-only to us.
+- the data folder (SUTRA_DATA_DIR, default %LOCALAPPDATA%\\Sutra on Windows): everything the app
+  writes. sutra.db (SQLite WAL), models/ (GGUF weights), quarantine/ (7-day soft deletes),
+  macros/ (saved workflows), bin/ (downloaded llama-server and MinGit), worktrees/, logs/.
 """
 from __future__ import annotations
 
@@ -12,13 +15,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
+APP_NAME = "Sutra"
 MAX_SAFE_ROOT_LENGTH = 80  # leaves ~180 chars for project paths under Windows' 260 MAX_PATH
 _RESTRICTED_ENV_DIRS = ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot")
 
 
 @dataclass(frozen=True)
 class Paths:
+    """Every path the engine writes, all under the data folder `root`."""
     root: Path
+
+    @property
+    def data(self) -> Path:
+        return self.root
 
     @property
     def bin(self) -> Path:
@@ -29,31 +38,35 @@ class Paths:
         return self.root / "models"
 
     @property
-    def data(self) -> Path:
-        return self.root / "data"
-
-    @property
     def db(self) -> Path:
-        return self.data / "orchestrator.db"
+        return self.root / "sutra.db"
 
     @property
     def vault(self) -> Path:
-        return self.data / "vault.enc"
+        return self.root / "vault.enc"
 
     @property
     def quarantine(self) -> Path:
-        return self.data / "quarantine"
+        return self.root / "quarantine"
+
+    @property
+    def macros(self) -> Path:
+        return self.root / "macros"
 
     @property
     def worktrees(self) -> Path:
-        return self.data / "worktrees"
+        return self.root / "worktrees"
 
     @property
     def logs(self) -> Path:
-        return self.data / "logs"
+        return self.root / "logs"
+
+    @property
+    def cache(self) -> Path:
+        return self.root / "cache"
 
     def ensure(self) -> None:
-        for folder in (self.bin, self.models, self.data, self.quarantine, self.worktrees, self.logs):
+        for folder in (self.root, self.bin, self.models, self.quarantine, self.macros, self.worktrees, self.logs):
             folder.mkdir(parents=True, exist_ok=True)
 
 
@@ -63,10 +76,24 @@ def is_compiled() -> bool:
     return bool(getattr(sys, "frozen", False) or (main is not None and "__compiled__" in vars(main)))
 
 
-def resolve_app_root(env: Mapping[str, str] = os.environ, *, compiled: bool | None = None) -> Path:
-    """ORCH_APP_ROOT (set by the Tauri shell) wins; a compiled engine.exe in ./bin
-    uses the folder above bin; a source checkout uses the repository root."""
-    explicit = env.get("ORCH_APP_ROOT")
+def resolve_data_dir(env: Mapping[str, str] = os.environ, *, platform: str = sys.platform) -> Path:
+    """SUTRA_DATA_DIR (set by the Tauri shell) wins; then %LOCALAPPDATA%\\Sutra on Windows,
+    ~/Library/Application Support/Sutra on macOS and $XDG_DATA_HOME/Sutra elsewhere."""
+    explicit = env.get("SUTRA_DATA_DIR")
+    if explicit:
+        return Path(explicit).resolve()
+    if platform.startswith("win"):
+        base = env.get("LOCALAPPDATA") or str(Path(env.get("USERPROFILE", Path.home())) / "AppData" / "Local")
+        return Path(base) / APP_NAME
+    if platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_NAME
+    return Path(env.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / APP_NAME
+
+
+def resolve_app_dir(env: Mapping[str, str] = os.environ, *, compiled: bool | None = None) -> Path:
+    """SUTRA_APP_DIR wins; a compiled engine.exe in ./bin uses the folder above bin;
+    a source checkout uses the repository root."""
+    explicit = env.get("SUTRA_APP_DIR")
     if explicit:
         return Path(explicit).resolve()
     if is_compiled() if compiled is None else compiled:
@@ -88,9 +115,9 @@ def startup_report(paths: Paths, env: Mapping[str, str] = os.environ) -> dict:
         warnings.append({
             "code": "path_too_long",
             "message": (
-                f"The app folder path is {len(root)} characters long. Paths over "
+                f"The data folder path is {len(root)} characters long. Paths over "
                 f"{MAX_SAFE_ROOT_LENGTH} characters can hit Windows' 260-character limit "
-                "for models and project files. Move the folder closer to the drive root, e.g. C:\\AI-Orchestrator."
+                "for models and project files. Set SUTRA_DATA_DIR to a shorter folder, e.g. C:\\SutraData."
             ),
         })
 
@@ -100,8 +127,8 @@ def startup_report(paths: Paths, env: Mapping[str, str] = os.environ) -> dict:
             warnings.append({
                 "code": "restricted_location",
                 "message": (
-                    f"The app is inside {protected}, which Windows protects. Extract it to a "
-                    "folder you own, e.g. C:\\AI-Orchestrator or your Documents folder."
+                    f"The data folder is inside {protected}, which Windows protects. Set SUTRA_DATA_DIR "
+                    "to a folder you own, or leave it unset to use %LOCALAPPDATA%\\Sutra."
                 ),
             })
             break
@@ -118,7 +145,7 @@ def startup_report(paths: Paths, env: Mapping[str, str] = os.environ) -> dict:
         error = f"Cannot write to {paths.data}: {exc.strerror or exc}"
 
     return {
-        "app_root": root,
+        "data_dir": root,
         "writable": writable,
         "fatal": not writable,
         "error": error,

@@ -23,7 +23,7 @@ def test_round_trip_and_persistence(tmp_path, vault):
 def test_ciphertext_hides_secrets(tmp_path, vault):
     vault.set("KEY", "plain-secret-value")
     raw = (tmp_path / "vault.enc").read_bytes()
-    assert raw.startswith(b"AIOVAULT") and b"plain-secret-value" not in raw and b"KEY" not in raw
+    assert raw.startswith(b"SUTRAVLT") and b"plain-secret-value" not in raw and b"KEY" not in raw
     assert (os.stat(tmp_path / "vault.enc").st_mode & 0o777) == 0o600
     assert (os.stat(tmp_path / "vault.key").st_mode & 0o777) == 0o600
 
@@ -57,7 +57,7 @@ def test_backend_mismatch_is_reported(tmp_path, vault):
 
 def test_not_a_vault(tmp_path, vault):
     (tmp_path / "vault.enc").write_bytes(b"hello")
-    with pytest.raises(VaultError, match="not an AI Orchestrator vault"):
+    with pytest.raises(VaultError, match="not an Sutra vault"):
         vault.names()
 
 

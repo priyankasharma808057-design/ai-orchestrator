@@ -31,6 +31,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 import httpx
 
 from core import gguf, hardware
+from core.prompts import MODE_A_SYSTEM, split_think, think_sections
 
 log = logging.getLogger("engine.llm")
 
@@ -95,6 +96,9 @@ def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[st
         "--ctx-size", str(ctx),
         "--n-gpu-layers", str(gpu_layers),
         "--parallel", "1",
+        # Keep Qwen3's <think> block in the reply text; split_think() separates it.
+        "--reasoning-format", "none",
+        "--jinja",  # use the model's own chat template (Qwen3 needs it); flag last, it takes no value
     ]
     return LaunchPlan(args=args, threads=threads, ctx_size=ctx, gpu_layers=gpu_layers, model=model.name)
 
@@ -283,31 +287,49 @@ class LlmLifecycle:
             await self._stop()
 
     # --- inference ----------------------------------------------------------
-    async def chat_json(self, system: str, user: str, *, max_tokens: int = 160,
-                        temperature: float = 0.0) -> tuple[dict, dict]:
-        """One JSON-only chat turn. Returns (parsed_json, usage)."""
+    async def chat_text(self, system: str, user: str, *, max_tokens: int = 160,
+                        temperature: float = 0.0, json_object: bool = False) -> tuple[str, str, dict]:
+        """One chat turn. Returns (thinking, answer, usage); <think> blocks are split off."""
         async with self.session() as base:
             started = time.monotonic()
-            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=120.0)) as client:
-                resp = await client.post(f"{base}/v1/chat/completions", json={
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    "max_tokens": max_tokens, "temperature": temperature,
-                    "response_format": {"type": "json_object"},
-                })
+            payload: dict[str, Any] = {
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "max_tokens": max_tokens, "temperature": temperature,
+            }
+            if json_object:
+                payload["response_format"] = {"type": "json_object"}
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=180.0)) as client:
+                resp = await client.post(f"{base}/v1/chat/completions", json=payload)
             if resp.status_code != 200:
                 raise LlmUnavailable(f"Local model error (HTTP {resp.status_code})")
             body = resp.json()
-            text = body["choices"][0]["message"]["content"]
+            message = body["choices"][0]["message"]
+            text = message.get("content") or ""
             usage = body.get("usage") or {}
             usage = {"input_tokens": int(usage.get("prompt_tokens", 0)),
                      "output_tokens": int(usage.get("completion_tokens", 0)),
                      "latency_ms": int((time.monotonic() - started) * 1000)}
-            return extract_json(text), usage
+            thinking, answer = split_think(text)
+            # llama-server with --reasoning-format puts the thinking in its own field.
+            thinking = "\n".join(t for t in (message.get("reasoning_content") or "", thinking) if t)
+            return thinking, answer, usage
+
+    async def chat_json(self, system: str, user: str, *, max_tokens: int = 256,
+                        temperature: float = 0.0) -> tuple[dict, dict]:
+        """Mode B style turn: optional micro-thinking, then one JSON object. Returns (parsed_json, usage).
+        No JSON grammar is forced, because it would stop Qwen3 from writing its <think> block."""
+        _thinking, answer, usage = await self.chat_text(system, user, max_tokens=max_tokens, temperature=temperature)
+        return extract_json(answer), usage
+
+    async def reason(self, request: str, *, max_tokens: int = 1536) -> dict:
+        """Mode A: deep planning or structuring. Returns {thinking, sections, answer, usage}."""
+        thinking, answer, usage = await self.chat_text(MODE_A_SYSTEM, request, max_tokens=max_tokens, temperature=0.2)
+        return {"thinking": thinking, "sections": think_sections(thinking), "answer": answer, "usage": usage}
 
 
 def extract_json(text: str) -> dict:
-    """Parse the first JSON object in a model reply (tolerates code fences or stray prose)."""
-    text = text.strip()
+    """Parse the first JSON object in a model reply (tolerates <think> blocks, code fences or stray prose)."""
+    text = split_think(text)[1] if "<think>" in text.lower() else text.strip()
     if text.startswith("```"):
         text = text.strip("`")
         text = text[text.find("{"):] if "{" in text else text

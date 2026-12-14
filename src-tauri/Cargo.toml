@@ -1,5 +1,5 @@
 [package]
-name = "ai-orchestrator"
+name = "sutra"
 version = "0.1.0"
 description = "Local-first multi-agent AI desktop orchestrator"
 edition = "2021"

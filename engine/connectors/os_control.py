@@ -275,13 +275,13 @@ def scan_command(command: str, sandbox_root: Path | None = None) -> CommandScan:
 # ---------------------------------------------------------------------------
 
 MAX_OUTPUT_BYTES = 256 * 1024
-_ENGINE_ONLY_ENV = ("ORCH_TOKEN",)
+_ENGINE_ONLY_ENV = ("SUTRA_TOKEN",)
 
 
 def child_env() -> dict[str, str]:
-    """Environment for commands: never leak the session token or other ORCH_* internals,
+    """Environment for commands: never leak the session token or other SUTRA_* internals,
     or a command could call the engine API and approve its own RED actions."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("ORCH_") and k not in _ENGINE_ONLY_ENV}
+    return {k: v for k, v in os.environ.items() if not k.startswith("SUTRA_") and k not in _ENGINE_ONLY_ENV}
 
 
 def shell_argv(command: str) -> list[str]:

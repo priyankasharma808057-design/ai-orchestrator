@@ -15,7 +15,7 @@ export interface ActivityItem {
 
 interface EngineState {
   client: EngineClient;
-  appRoot: string;
+  dataDir: string;
   socket: SocketStatus;
   approvals: Approval[];
   decide: (id: string, decision: "allow" | "deny") => Promise<void>;
@@ -46,7 +46,7 @@ export function useEngine(): EngineState {
 
 const DECISION_LABEL: Record<string, string> = { auto: "auto", allow: "allowed", deny: "denied", timeout: "timed out" };
 
-export function EngineProvider({ client, appRoot, children }: { client: EngineClient; appRoot: string; children: ReactNode }) {
+export function EngineProvider({ client, dataDir, children }: { client: EngineClient; dataDir: string; children: ReactNode }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -153,7 +153,7 @@ export function EngineProvider({ client, appRoot, children }: { client: EngineCl
   const value = useMemo<EngineState>(
     () => ({
       client,
-      appRoot,
+      dataDir,
       socket,
       approvals,
       decide,
@@ -169,7 +169,7 @@ export function EngineProvider({ client, appRoot, children }: { client: EngineCl
       llm,
       subscribe,
     }),
-    [client, appRoot, socket, approvals, decide, activity, settings, quarantineVersion, projects, project, selectProject, refreshProjects, setupProgress, llm, subscribe],
+    [client, dataDir, socket, approvals, decide, activity, settings, quarantineVersion, projects, project, selectProject, refreshProjects, setupProgress, llm, subscribe],
   );
 
   return <EngineContext.Provider value={value}>{children}</EngineContext.Provider>;

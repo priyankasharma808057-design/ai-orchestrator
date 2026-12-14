@@ -165,7 +165,7 @@ async def chat(
                 body["response_format"] = {"type": "json_object"}
             headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
             if provider == "openrouter":
-                headers.update({"X-Title": "AI Orchestrator"})
+                headers.update({"X-Title": "Sutra"})
             resp = await client.post(f"{base}/chat/completions", json=body, timeout=timeout, headers=headers)
             _raise_for(resp, spec["label"])
             data = resp.json()

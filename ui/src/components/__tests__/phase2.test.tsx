@@ -50,8 +50,8 @@ describe("helpers", () => {
     const client = new EngineClient(5555, "tok");
     await client.system();
     const init = (fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0][1];
-    expect((init.headers as Record<string, string>)["X-Orchestrator-Token"]).toBe("tok");
-    expect(client.wsProtocols).toEqual(["orchestrator.v1", "token.tok"]);
+    expect((init.headers as Record<string, string>)["X-Sutra-Token"]).toBe("tok");
+    expect(client.wsProtocols).toEqual(["sutra.v1", "token.tok"]);
     expect(calls[0].path).toBe("/api/system");
   });
 });

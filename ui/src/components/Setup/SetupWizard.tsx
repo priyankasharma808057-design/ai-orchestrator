@@ -132,7 +132,7 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
         aria-label="Setup"
       >
         <div className="border-b border-line px-5 py-4">
-          <div className="text-[16px] font-semibold">{force ? "Verify and repair" : "Set up AI Orchestrator"}</div>
+          <div className="text-[16px] font-semibold">{force ? "Verify and repair" : "Set up Sutra"}</div>
           <div className="mt-1 text-[12.5px] text-muted">
             Everything stays inside the app's folder. Downloads resume if the connection drops.
           </div>
@@ -152,8 +152,36 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
             ))}
           </ul>
 
+          {state.model_presets?.length ? (
+            <label className="block text-[12.5px]">
+              <span className="text-[11.5px] text-faint">Local model (Qwen3-4B, runs only while Sutra needs it)</span>
+              <select
+                aria-label="Local model"
+                value={state.model_presets?.find((p) => p.url === url)?.id ?? "custom"}
+                onChange={(e) => {
+                  const preset = state.model_presets?.find((p) => p.id === e.target.value);
+                  if (preset) {
+                    setUrl(preset.url);
+                    setSha("");
+                  }
+                }}
+                className="mt-1 h-8 w-full rounded-lg border border-line bg-raised px-2 text-[12.5px] outline-none focus:border-accent"
+              >
+                {state.model_presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                    {p.id === state.recommended_preset ? " (recommended for this PC)" : ""}
+                  </option>
+                ))}
+                <option value="custom" disabled>
+                  Your own GGUF (set below)
+                </option>
+              </select>
+            </label>
+          ) : null}
+
           <details className="rounded-lg border border-line px-3 py-2 text-[12.5px]">
-            <summary className="cursor-pointer text-muted">Use a different local model</summary>
+            <summary className="cursor-pointer text-muted">Use your own fine-tuned GGUF</summary>
             <div className="mt-2 space-y-2">
               <label className="block">
                 <span className="text-[11.5px] text-faint">GGUF download link</span>

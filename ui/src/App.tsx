@@ -46,7 +46,7 @@ export default function App() {
   if (info.status !== "ready" || !client) return <ConnectScreen info={info} onConnect={setInfo} />;
 
   return (
-    <EngineProvider client={client} appRoot={info.app_root}>
+    <EngineProvider client={client} dataDir={info.data_dir}>
       <Workspace warnings={info.warnings} />
     </EngineProvider>
   );

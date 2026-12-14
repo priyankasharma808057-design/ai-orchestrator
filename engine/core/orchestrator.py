@@ -288,7 +288,7 @@ class Orchestrator:
             if outcome.ok:
                 commit = None
                 if self.vcs is not None and outcome.changed:
-                    commit = await self.vcs.snapshot(str(sandbox.root), f"[orchestrator] {step['title']}")
+                    commit = await self.vcs.snapshot(str(sandbox.root), f"[sutra] {step['title']}")
                 outcome.commit = commit
                 self.cp.record(task_id=task_id, step_index=step_index, worker_model=step["worker"],
                                action_type="edit" if outcome.changed else "command", status="completed",

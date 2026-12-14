@@ -21,18 +21,11 @@ from typing import Any
 
 from connectors.os_control import scan_command
 from core.llm_lifecycle import LlmLifecycle, LlmUnavailable
+from core.prompts import MODE_B_SYSTEM
 
 log = logging.getLogger("engine.watchdog")
 
-WATCHDOG_SYSTEM_PROMPT = """You are the Local Watchdog Supervisor running offline on the user's machine. Inspect the raw terminal output, code diff, or browser error log provided below.
-
-Your tasks:
-1. Redact any API keys, passwords, tokens, or .env secrets as [REDACTED_SECRET].
-2. Detect safety risks: file deletion, directory traversal outside the sandbox, or destructive system commands.
-3. Compress the outcome into a strict JSON object under 60 tokens. Do not output prose or markdown outside the JSON block.
-
-Required JSON schema:
-{"worker": "<name>", "status": "success|error|blocked", "risk_level": "green|yellow|red", "summary": "<1-sentence technical outcome or exact error line>", "needs_guide": true|false}"""
+WATCHDOG_SYSTEM_PROMPT = MODE_B_SYSTEM  # Mode B: fast watchdog guard
 
 SHORT_OUTPUT_LINES = 40
 SHORT_OUTPUT_CHARS = 4000
@@ -59,7 +52,34 @@ _SECRET_RULES: list[tuple[str, re.Pattern[str], int]] = [
 _PII_RULES: list[tuple[str, re.Pattern[str], int]] = [
     ("email", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"), 0),
     ("card", re.compile(r"\b(?:\d[ -]?){13,19}\b"), 0),
+    # India: Aadhaar (12 digits, Verhoeff-checked), PAN (AAAAA9999A), bank account numbers next to a label.
+    ("aadhaar", re.compile(r"(?<![\d-])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\d-])"), 0),
+    ("pan", re.compile(r"\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b"), 0),
+    ("bank_account", re.compile(
+        r"(?i)\b(?:a/?c|acct|account|bank\s*account|khata)(?:\s*(?:no\.?|number|#))?\s*[:\-]?\s*(\d[\d -]{7,20}\d)"), 1),
+    ("ifsc", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"), 0),
 ]
+PII_KINDS = {"email", "card", "aadhaar", "pan", "bank_account", "ifsc"}
+
+_VERHOEFF_D = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+    [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+    [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+    [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+]
+_VERHOEFF_P = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+    [8, 9, 1, 6, 0, 4, 3, 5, 2, 7], [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+    [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+]
+
+
+def _verhoeff(number: str) -> bool:
+    """Aadhaar numbers carry a Verhoeff check digit; this keeps random 12-digit numbers unmasked."""
+    c = 0
+    for i, ch in enumerate(reversed(re.sub(r"\D", "", number))):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][int(ch)]]
+    return c == 0
 
 
 def _luhn(number: str) -> bool:
@@ -84,12 +104,16 @@ class Redaction:
 
     @property
     def secret_count(self) -> int:
-        return sum(v for k, v in self.kinds.items() if k not in ("email", "card"))
+        return sum(v for k, v in self.kinds.items() if k not in PII_KINDS)
+
+    @property
+    def pii_count(self) -> int:
+        return sum(v for k, v in self.kinds.items() if k in PII_KINDS)
 
 
 class Redactor:
-    """Masks secrets as [REDACTED_SECRET_n] (and PII as [REDACTED_PII_n]) before any
-    cloud call, and puts the originals back locally afterwards."""
+    """Masks secrets and PII (API keys, passwords, Aadhaar, PAN, bank accounts, cards, emails)
+    as [REDACTED_SECRET_n] before any cloud call, and puts the originals back locally afterwards."""
 
     def __init__(self, *, redact_pii: bool = True):
         self.redact_pii = redact_pii
@@ -97,14 +121,13 @@ class Redactor:
     def redact(self, text: str) -> Redaction:
         result = Redaction(text=text)
         seen: dict[str, str] = {}
-        counter = {"secret": 0, "pii": 0}
+        counter = [0]
 
         def placeholder(value: str, kind: str, bucket: str) -> str:
             if value in seen:
                 return seen[value]
-            counter[bucket] += 1
-            label = "SECRET" if bucket == "secret" else "PII"
-            ph = f"[REDACTED_{label}_{counter[bucket]}]"
+            counter[0] += 1
+            ph = f"[REDACTED_SECRET_{counter[0]}]"
             seen[value] = ph
             result.mapping[ph] = value
             result.kinds[kind] = result.kinds.get(kind, 0) + 1
@@ -115,6 +138,8 @@ class Redactor:
                 def sub(m: re.Match[str]) -> str:
                     value = m.group(group)
                     if kind == "card" and not _luhn(value):
+                        return m.group(0)
+                    if kind == "aadhaar" and not _verhoeff(value):
                         return m.group(0)
                     if value.startswith("[REDACTED_"):
                         return m.group(0)
@@ -309,7 +334,7 @@ class Watchdog:
             return None
         prompt = f"worker: {worker}\nkind: {kind}\n---\n{body}"
         try:
-            data, usage = await self.llm.chat_json(WATCHDOG_SYSTEM_PROMPT, prompt, max_tokens=120)
+            data, usage = await self.llm.chat_json(WATCHDOG_SYSTEM_PROMPT, prompt, max_tokens=200)
             return validate_report(data, worker), usage
         except (LlmUnavailable, ValueError, KeyError, json.JSONDecodeError) as exc:
             log.warning("watchdog SLM unavailable, using fallback: %s", exc)

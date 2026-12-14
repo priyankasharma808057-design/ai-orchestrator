@@ -1,7 +1,7 @@
 // Release builds are GUI apps: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app_root;
+mod paths;
 mod sidecar;
 
 use std::sync::Mutex;
@@ -16,7 +16,7 @@ use sidecar::Sidecar;
 #[serde(tag = "status", rename_all = "lowercase")]
 enum EngineInfo {
     Starting,
-    Ready { port: u16, token: String, app_root: String, warnings: Vec<String> },
+    Ready { port: u16, token: String, data_dir: String, warnings: Vec<String> },
     Failed { error: String },
 }
 
@@ -38,15 +38,15 @@ fn session_token() -> Result<String, String> {
 
 fn start_engine(app: &AppHandle) -> EngineInfo {
     let launch = || -> Result<EngineInfo, String> {
-        let root = app_root::resolve()?;
+        let dirs = paths::resolve()?;
         let token = session_token()?;
-        let (child, port) = Sidecar::spawn(&root.root, &token)?;
+        let (child, port) = Sidecar::spawn(&dirs.app_dir, &dirs.data_dir, &token)?;
         *app.state::<AppState>().sidecar.lock().expect("sidecar state poisoned") = Some(child);
         Ok(EngineInfo::Ready {
             port,
             token,
-            app_root: root.root.to_string_lossy().into_owned(),
-            warnings: root.warnings,
+            data_dir: dirs.data_dir.to_string_lossy().into_owned(),
+            warnings: dirs.warnings,
         })
     };
     launch().unwrap_or_else(|error| EngineInfo::Failed { error })
@@ -75,7 +75,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build AI Orchestrator")
+        .expect("failed to build Sutra")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 if let Some(mut engine) = app.state::<AppState>().sidecar.lock().expect("sidecar state poisoned").take() {

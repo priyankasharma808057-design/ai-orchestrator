@@ -141,9 +141,9 @@ def test_destructive_command_needs_approval(paths, project):
 
 @posix_shell
 def test_command_cannot_read_session_token(paths, project, monkeypatch):
-    monkeypatch.setenv("ORCH_TOKEN", "super-secret")
+    monkeypatch.setenv("SUTRA_TOKEN", "super-secret")
     box, _ = make(paths, project, approvals=None)
-    res = run(box.run("echo token=$ORCH_TOKEN"))
+    res = run(box.run("echo token=$SUTRA_TOKEN"))
     assert "super-secret" not in res["output"]
 
 

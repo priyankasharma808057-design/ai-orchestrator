@@ -27,9 +27,9 @@ export function watchEngine(onInfo: (info: EngineInfo) => void): () => void {
   };
 }
 
-/** Browser-only development: connect to an engine started with ORCH_DEV=1. */
+/** Browser-only development: connect to an engine started with SUTRA_DEV=1. */
 export function saveBrowserConnection(port: number, token: string): EngineInfo {
-  const info: EngineInfo = { status: "ready", port, token, app_root: "", warnings: [] };
+  const info: EngineInfo = { status: "ready", port, token, data_dir: "", warnings: [] };
   sessionStorage.setItem(BROWSER_KEY, JSON.stringify(info));
   return info;
 }

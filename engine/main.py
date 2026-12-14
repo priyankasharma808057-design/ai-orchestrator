@@ -1,9 +1,9 @@
-"""AI Orchestrator local engine: FastAPI + WebSocket on a dynamic localhost port.
+"""Sutra local engine: FastAPI + WebSocket on a dynamic localhost port.
 
-Launched by the Tauri shell (src-tauri/src/sidecar.rs), which passes ORCH_APP_ROOT
-and a per-launch ORCH_TOKEN in the environment and waits for one handshake line on
-stdout:  ORCH_READY {"port": 51234, "pid": 4242}
-On a fatal startup problem it prints  ORCH_FATAL {"code": ..., "message": ...}  instead.
+Launched by the Tauri shell (src-tauri/src/sidecar.rs), which passes SUTRA_DATA_DIR (the data folder)
+and a per-launch SUTRA_TOKEN in the environment and waits for one handshake line on
+stdout:  SUTRA_READY {"port": 51234, "pid": 4242}
+On a fatal startup problem it prints  SUTRA_FATAL {"code": ..., "message": ...}  instead.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from core.orchestrator import Orchestrator  # noqa: E402
 from core.settings_schema import SettingError, validate as validate_settings  # noqa: E402
 from core.watchdog import PreferenceTracker, Watchdog  # noqa: E402
 from core.worker_pool import WorkerPool  # noqa: E402
-from core.config import AlreadyRunning, InstanceLock, Paths, resolve_app_root, startup_report  # noqa: E402
+from core.config import AlreadyRunning, InstanceLock, Paths, resolve_data_dir, startup_report  # noqa: E402
 from core.events import EventHub  # noqa: E402
 from core.vault import Cipher, Vault, VaultError, default_cipher  # noqa: E402
 from db.checkpoint import Checkpoints  # noqa: E402
@@ -251,7 +251,7 @@ def create_app(
             await engine.pool.close()
             engine.db.close()
 
-    app = FastAPI(title="AI Orchestrator Engine", version=ENGINE_VERSION, lifespan=lifespan,
+    app = FastAPI(title="Sutra Engine", version=ENGINE_VERSION, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.engine = engine
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
@@ -460,14 +460,14 @@ def _exit_when_parent_dies() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="AI Orchestrator engine")
+    parser = argparse.ArgumentParser(description="Sutra engine")
     parser.add_argument("--port", type=int, default=0, help="0 = let the OS pick a free port (default)")
     args = parser.parse_args(argv)
 
-    paths = Paths(resolve_app_root())
+    paths = Paths(resolve_data_dir())
     report = startup_report(paths)
     if report["fatal"]:
-        _emit("ORCH_FATAL", {"code": "not_writable", "message": report["error"]})
+        _emit("SUTRA_FATAL", {"code": "not_writable", "message": report["error"]})
         return 2
     paths.ensure()
     _configure_logging(paths)
@@ -476,26 +476,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         lock.acquire()
     except AlreadyRunning as exc:
-        _emit("ORCH_FATAL", {"code": "already_running", "message": str(exc)})
+        _emit("SUTRA_FATAL", {"code": "already_running", "message": str(exc)})
         return 3
 
-    token = os.environ.pop("ORCH_TOKEN", None)
+    token = os.environ.pop("SUTRA_TOKEN", None)
     if not token:
         token = auth.new_token()
-        print(f"[dev] no ORCH_TOKEN given; session token: {token}", file=sys.stderr, flush=True)
+        print(f"[dev] no SUTRA_TOKEN given; session token: {token}", file=sys.stderr, flush=True)
     origins = auth.allowed_origins()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", args.port))
     port = sock.getsockname()[1]
 
-    if os.environ.get("ORCH_PARENT_WATCH") == "stdin":
+    if os.environ.get("SUTRA_PARENT_WATCH") == "stdin":
         _exit_when_parent_dies()
 
     import uvicorn
 
     app = create_app(paths, token=token, origins=origins,
-                     on_ready=lambda: _emit("ORCH_READY", {"port": port, "pid": os.getpid()}))
+                     on_ready=lambda: _emit("SUTRA_READY", {"port": port, "pid": os.getpid()}))
     config = uvicorn.Config(app, log_config=None, access_log=False, ws="websockets-sansio",
                             ws_max_size=1_048_576, lifespan="on")
     try:

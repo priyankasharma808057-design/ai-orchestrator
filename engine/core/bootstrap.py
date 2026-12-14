@@ -2,7 +2,7 @@
 
 Each requirement reports one of: ok | missing | not_needed | error. `install()`
 fetches and sets up whatever is missing, emitting `setup.progress` events so the
-wizard can draw live progress. Everything lands inside APP_ROOT (./bin, ./models,
+wizard can draw live progress. Everything lands in the data folder (./bin, ./models,
 ./data/venv); only the two Microsoft runtimes install system-wide, through their
 own official installers and a Windows elevation prompt the person answers.
 
@@ -35,10 +35,21 @@ log = logging.getLogger("engine.setup")
 IS_WINDOWS = os.name == "nt"
 EXE = ".exe" if IS_WINDOWS else ""
 
-# Developer-configured default for the Local Watchdog model (spec §4). Changeable in Settings.
-DEFAULT_LLM_URL = (
-    "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf"
-)
+# Sutra's local model: Qwen3-4B as GGUF, run by llama-server only while it is needed.
+# A fine-tuned Qwen3-4B GGUF can replace it: paste its URL (and SHA-256) in Setup or Settings,
+# or drop the .gguf into the models folder and point llm_url at a file:// path.
+QWEN3_REPO = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/"
+MODEL_PRESETS = {
+    "qwen3-4b-q4_k_m": {"label": "Qwen3-4B Q4_K_M (2.5 GB, fits 8 GB RAM)", "url": QWEN3_REPO + "Qwen3-4B-Q4_K_M.gguf",
+                        "size_mb": 2382, "min_ram_gb": 8},
+    "qwen3-4b-q5_k_m": {"label": "Qwen3-4B Q5_K_M (2.9 GB, better quality, 16 GB RAM)",
+                        "url": QWEN3_REPO + "Qwen3-4B-Q5_K_M.gguf", "size_mb": 2756, "min_ram_gb": 16},
+}
+DEFAULT_LLM_URL = MODEL_PRESETS["qwen3-4b-q4_k_m"]["url"]
+
+
+def recommended_preset(total_ram_gb: float) -> str:
+    return "qwen3-4b-q5_k_m" if total_ram_gb >= 16 else "qwen3-4b-q4_k_m"
 WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"          # Evergreen bootstrapper
 VCREDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 GITHUB_API = "https://api.github.com"
@@ -217,7 +228,7 @@ def summary(reqs: list[Requirement]) -> dict:
 
 async def latest_asset_url(client: httpx.AsyncClient, repo: str, pattern: re.Pattern[str]) -> tuple[str, str]:
     resp = await client.get(f"{GITHUB_API}/repos/{repo}/releases/latest",
-                            headers={"Accept": "application/vnd.github+json", "User-Agent": "ai-orchestrator"})
+                            headers={"Accept": "application/vnd.github+json", "User-Agent": "sutra"})
     if resp.status_code != 200:
         raise SetupError(f"Could not look up the latest {repo} release (HTTP {resp.status_code})")
     for asset in resp.json().get("assets", []):
@@ -239,7 +250,7 @@ async def huggingface_sha256(client: httpx.AsyncClient, url: str) -> str | None:
     folder = file_path.rsplit("/", 1)[0] if "/" in file_path else ""
     api = f"https://huggingface.co/api/models/{repo}/tree/{rev}" + (f"/{folder}" if folder else "")
     try:
-        resp = await client.get(api, headers={"User-Agent": "ai-orchestrator"})
+        resp = await client.get(api, headers={"User-Agent": "sutra"})
         if resp.status_code != 200:
             return None
         for entry in resp.json():
@@ -304,14 +315,14 @@ class Installer:
         return dest
 
     async def install_webview2(self) -> None:
-        exe = await self._download("webview2", WEBVIEW2_URL, self.paths.data / "cache" / "MicrosoftEdgeWebview2Setup.exe")
+        exe = await self._download("webview2", WEBVIEW2_URL, self.paths.cache / "MicrosoftEdgeWebview2Setup.exe")
         await self._status("webview2", "installing", "Waiting for the WebView2 installer")
         code = await _run_elevated_installer(exe, ["/silent", "/install"])
         if code not in (0, 3010) or not webview2_version():
             raise SetupError(f"The WebView2 installer finished with code {code}")
 
     async def install_vcredist(self) -> None:
-        exe = await self._download("vcredist", VCREDIST_URL, self.paths.data / "cache" / "vc_redist.x64.exe")
+        exe = await self._download("vcredist", VCREDIST_URL, self.paths.cache / "vc_redist.x64.exe")
         await self._status("vcredist", "installing", "Waiting for the Visual C++ installer (approve the Windows prompt)")
         code = await _run_elevated_installer(exe, ["/install", "/quiet", "/norestart"])
         if code not in (0, 1638, 3010):  # 1638: a newer version is already installed
@@ -321,7 +332,7 @@ class Installer:
         if not IS_WINDOWS:
             raise SetupError("Install git with your system package manager (MinGit is Windows only)")
         name, url = await latest_asset_url(self._http(), MINGIT_REPO, MINGIT_ASSET)
-        archive = await self._download("git", url, self.paths.data / "cache" / name)
+        archive = await self._download("git", url, self.paths.cache / name)
         await self._status("git", "installing", "Unpacking MinGit")
         target = self.paths.bin / "mingit"
         if target.exists():
@@ -337,7 +348,7 @@ class Installer:
         variant = self.settings.get("llama_variant") or ("vulkan" if hardware.scan().gpus else "cpu")
         pattern = LLAMA_ASSETS.get(variant, LLAMA_ASSETS["cpu"])
         name, url = await latest_asset_url(self._http(), LLAMA_REPO, pattern)
-        archive = await self._download("llama", url, self.paths.data / "cache" / name)
+        archive = await self._download("llama", url, self.paths.cache / name)
         await self._status("llama", "installing", f"Unpacking llama.cpp ({variant})")
         target = self.paths.bin / "llama"
         if target.exists():

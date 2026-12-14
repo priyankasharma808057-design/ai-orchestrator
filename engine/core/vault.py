@@ -19,7 +19,7 @@ from typing import Protocol
 
 from core.fsio import atomic_write
 
-MAGIC = b"AIOVAULT"
+MAGIC = b"SUTRAVLT"
 FORMAT_VERSION = 1
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 MAX_SECRET_BYTES = 16 * 1024
@@ -41,7 +41,7 @@ class Cipher(Protocol):
 class DpapiCipher:
     backend_id = 1
     name = "dpapi"
-    _ENTROPY = b"AI-Orchestrator/vault/v1"
+    _ENTROPY = b"Sutra/vault/v1"
     _CRYPTPROTECT_UI_FORBIDDEN = 0x1
 
     def __init__(self) -> None:
@@ -88,7 +88,7 @@ class DpapiCipher:
             self._local_free(ctypes.cast(blob_out.pbData, ctypes.c_void_p))
 
     def encrypt(self, plaintext: bytes) -> bytes:
-        return self._call(self._protect, plaintext, "AI Orchestrator vault")
+        return self._call(self._protect, plaintext, "Sutra vault")
 
     def decrypt(self, blob: bytes) -> bytes:
         return self._call(self._unprotect, blob, None)
@@ -148,7 +148,7 @@ class Vault:
         raw = self.path.read_bytes()
         header = len(MAGIC) + 2
         if len(raw) < header or raw[: len(MAGIC)] != MAGIC:
-            raise VaultError("vault.enc is not an AI Orchestrator vault")
+            raise VaultError("vault.enc is not an Sutra vault")
         version, backend = raw[len(MAGIC)], raw[len(MAGIC) + 1]
         if version != FORMAT_VERSION:
             raise VaultError(f"Unsupported vault version {version}")

@@ -39,7 +39,7 @@ export function AppShell({
   onNavigate: (v: View) => void;
   children: ReactNode;
 }) {
-  const { client, socket, appRoot, project } = useEngine();
+  const { client, socket, dataDir, project } = useEngine();
   const [engineWarnings, setEngineWarnings] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState(false);
 
@@ -55,8 +55,8 @@ export function AppShell({
   return (
     <div className="flex h-full">
       <nav className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-card py-3">
-        <div className="mb-3 grid size-8 place-items-center rounded-lg bg-gradient-to-br from-accent to-ok text-[13px] font-bold text-white">
-          AI
+        <div className="mb-3 grid size-8 place-items-center rounded-lg border border-accent/40 bg-accent/10" title="Sutra">
+          <SutraMark className="size-5 text-accent" />
         </div>
         {NAV.map(({ id, label, icon: Icon, phase }) => {
           const on = enabled.includes(id);
@@ -118,11 +118,23 @@ export function AppShell({
           </span>
           <span>127.0.0.1:{client.port}</span>
           {project && <span className="truncate">project: {project.root_path}</span>}
-          <span className="ml-auto truncate" title={appRoot}>
-            {appRoot}
+          <span className="ml-auto truncate" title={dataDir}>
+            {dataDir}
           </span>
         </footer>
       </div>
     </div>
+  );
+}
+
+/** The Sutra mark: one thread looping through three knots. */
+export function SutraMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className={className} aria-hidden="true">
+      <path d="M3 17c3 0 4-10 7-10s3 10 6 10 3-10 5-10" />
+      <circle cx="6.6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="18.4" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
   );
 }

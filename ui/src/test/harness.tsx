@@ -52,7 +52,7 @@ export function mockEngine(routes: Routes) {
 export function withEngine(ui: ReactNode) {
   const client = new EngineClient(5555, "tok");
   return (
-    <EngineProvider client={client} appRoot="C:/AI-Orchestrator">
+    <EngineProvider client={client} dataDir="C:/Users/me/AppData/Local/Sutra">
       {ui}
     </EngineProvider>
   );

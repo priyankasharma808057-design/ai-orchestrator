@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI Orchestrator",
-  "mainBinaryName": "AI-Orchestrator",
+  "productName": "Sutra",
+  "mainBinaryName": "Sutra",
   "version": "0.1.0",
-  "identifier": "com.aiorchestrator.desktop",
+  "identifier": "app.sutra.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AI Orchestrator",
+        "title": "Sutra",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

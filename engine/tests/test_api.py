@@ -157,21 +157,21 @@ def test_vault_is_write_only(client):
 
 
 def test_engine_process_handshake(tmp_path):
-    """The contract sidecar.rs relies on: ORCH_READY on stdout, token auth, exit on stdin EOF."""
-    env = {**os.environ, "ORCH_APP_ROOT": str(tmp_path / "root"), "ORCH_TOKEN": TOKEN,
-           "ORCH_PARENT_WATCH": "stdin"}
+    """The contract sidecar.rs relies on: SUTRA_READY on stdout, token auth, exit on stdin EOF."""
+    env = {**os.environ, "SUTRA_DATA_DIR": str(tmp_path / "root"), "SUTRA_TOKEN": TOKEN,
+           "SUTRA_PARENT_WATCH": "stdin"}
     main_py = Path(__file__).resolve().parents[1] / "main.py"
     proc = subprocess.Popen([sys.executable, "-I", "-u", str(main_py)], env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         line = proc.stdout.readline()
-        assert line.startswith("ORCH_READY "), line
+        assert line.startswith("SUTRA_READY "), line
         port = json.loads(line.split(" ", 1)[1])["port"]
         base = f"http://127.0.0.1:{port}"
         assert httpx.get(f"{base}/api/system", timeout=5).status_code == 401
         system = httpx.get(f"{base}/api/system", headers=H, timeout=5).json()
-        assert system["startup"]["app_root"] == str((tmp_path / "root").resolve())
-        assert (tmp_path / "root" / "data" / "orchestrator.db").exists()
+        assert system["startup"]["data_dir"] == str((tmp_path / "root").resolve())
+        assert (tmp_path / "root" / "sutra.db").exists()
 
         second = subprocess.run([sys.executable, "-I", "-u", str(main_py)], env=env, capture_output=True,
                                 text=True, timeout=20, stdin=subprocess.DEVNULL)

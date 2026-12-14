@@ -2,7 +2,7 @@ export type Tier = "green" | "yellow" | "red";
 
 export type EngineInfo =
   | { status: "starting" }
-  | { status: "ready"; port: number; token: string; app_root: string; warnings: string[] }
+  | { status: "ready"; port: number; token: string; data_dir: string; warnings: string[] }
   | { status: "failed"; error: string };
 
 export interface Project {
@@ -140,6 +140,16 @@ export interface SetupState {
   llm_url: string;
   hardware: Hardware;
   platform: "windows" | "other";
+  model_presets?: ModelPreset[];
+  recommended_preset?: string;
+}
+
+export interface ModelPreset {
+  id: string;
+  label: string;
+  url: string;
+  size_mb: number;
+  min_ram_gb: number;
 }
 
 export interface DownloadProgress {
@@ -308,7 +318,7 @@ export interface SystemInfo {
   python: string;
   journal_mode: string;
   vault_backend: string;
-  startup: { app_root: string; warnings: { code: string; message: string }[] };
+  startup: { data_dir: string; warnings: { code: string; message: string }[] };
 }
 
 export type ServerMessage =

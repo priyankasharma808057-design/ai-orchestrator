@@ -34,11 +34,14 @@ def register(api: APIRouter, engine: "Engine") -> None:
         settings = engine.db.settings()
         reqs = bootstrap.check(engine.paths, settings)
         out = bootstrap.summary(reqs)
+        hw = hardware.scan()
         out.update({
+            "model_presets": [{"id": k, **v} for k, v in bootstrap.MODEL_PRESETS.items()],
+            "recommended_preset": bootstrap.recommended_preset(hw.total_ram_mb / 1024),
             "installing": engine.install_running(),
             "setup_complete": bool(settings.get("setup_complete")),
             "llm_url": settings.get("llm_url"),
-            "hardware": hardware.scan().to_dict(),
+            "hardware": hw.to_dict(),
             "platform": "windows" if bootstrap.IS_WINDOWS else "other",
         })
         return out

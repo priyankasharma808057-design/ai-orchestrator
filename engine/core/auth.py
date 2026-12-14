@@ -1,8 +1,8 @@
 """Per-launch session token and origin allowlist for the localhost API.
 
 Browsers cannot set custom headers on a WebSocket, so the socket carries the token
-in its subprotocol list: ["orchestrator.v1", "token.<token>"]. HTTP calls use the
-X-Orchestrator-Token header. Both are compared in constant time.
+in its subprotocol list: ["sutra.v1", "token.<token>"]. HTTP calls use the
+X-Sutra-Token header. Both are compared in constant time.
 """
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import os
 import secrets
 from typing import Iterable, Mapping
 
-TOKEN_HEADER = "X-Orchestrator-Token"
-WS_PROTOCOL = "orchestrator.v1"
+TOKEN_HEADER = "X-Sutra-Token"
+WS_PROTOCOL = "sutra.v1"
 WS_TOKEN_PREFIX = "token."
 
 # Tauri v2 serves the UI from tauri://localhost (macOS/Linux) and http(s)://tauri.localhost (Windows).
@@ -39,11 +39,11 @@ def token_from_subprotocols(protocols: Iterable[str]) -> str | None:
 
 
 def allowed_origins(env: Mapping[str, str] = os.environ) -> list[str]:
-    """The Tauri UI, the Vite dev server when ORCH_DEV=1, and paired browser extensions."""
+    """The Tauri UI, the Vite dev server when SUTRA_DEV=1, and paired browser extensions."""
     origins = list(TAURI_ORIGINS)
-    if env.get("ORCH_DEV") == "1":
+    if env.get("SUTRA_DEV") == "1":
         origins.extend(DEV_ORIGINS)
-    for ext_id in filter(None, (e.strip() for e in env.get("ORCH_EXTENSION_IDS", "").split(","))):
+    for ext_id in filter(None, (e.strip() for e in env.get("SUTRA_EXTENSION_IDS", "").split(","))):
         if ext_id.isalnum():
             origins.append(f"chrome-extension://{ext_id}")
     return origins

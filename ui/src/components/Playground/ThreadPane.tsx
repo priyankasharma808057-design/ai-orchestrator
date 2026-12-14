@@ -117,7 +117,7 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
   const [entries, setEntries] = useState<Entry[]>([
     { id: "welcome", role: "info", text: `Describe what you want built or changed, or use the tools below.\n\n${HELP}`, mono: true },
   ]);
-  const [tag, setTag] = useState(() => localStorage.getItem("orchestrator.billing-tag") ?? "Personal");
+  const [tag, setTag] = useState(() => localStorage.getItem("sutra.billing-tag") ?? "Personal");
   const [council, setCouncil] = useState(false);
   const [review, setReview] = useState<boolean | null>(null);
   const [draft, setDraft] = useState("");
@@ -267,7 +267,7 @@ export function ThreadPane({ onOpen }: { onOpen: (file: OpenedFile) => void }) {
               value={tag}
               onChange={(e) => {
                 setTag(e.target.value);
-                localStorage.setItem("orchestrator.billing-tag", e.target.value);
+                localStorage.setItem("sutra.billing-tag", e.target.value);
               }}
             />
           </label>
