@@ -1,5 +1,12 @@
 import type {
   AuditReport,
+  BridgeCapture,
+  BridgeStatus,
+  DesktopStatus,
+  PanicResult,
+  QuickMode,
+  QuickResult,
+  VoiceStatus,
   Budgets,
   HistoryState,
   PonytailMode,
@@ -246,6 +253,18 @@ export class EngineClient {
   exportTraces = (days = 30) => this.request<{ file: string; tasks: number; masked_values: number }>("POST", `/api/board/export?days=${days}`);
   arena = (prompt: string, slots: string[], system?: string) =>
     this.request<ArenaRun>("POST", "/api/arena", { prompt, slots, system: system || null });
+  // Phase 5: desktop companions
+  status = () => this.request<DesktopStatus>("GET", "/api/status");
+  panic = () => this.request<PanicResult>("POST", "/api/panic");
+  quick = (body: { text: string; mode: QuickMode; project_id?: string | null; image_path?: string | null; capture_id?: string | null }) =>
+    this.request<QuickResult>("POST", "/api/quick", body);
+  voice = () => this.request<VoiceStatus>("GET", "/api/voice");
+  transcribe = (audio: string, language?: string) =>
+    this.request<{ text: string; seconds: number; language: string }>("POST", "/api/voice/transcribe", { audio, language });
+  bridge = () => this.request<BridgeStatus>("GET", "/api/bridge");
+  rotateBridgeKey = () => this.request<BridgeStatus>("POST", "/api/bridge/key");
+  bridgeCaptures = () => this.request<BridgeCapture[]>("GET", "/api/bridge/captures");
+  clearBridgeCaptures = () => this.request("DELETE", "/api/bridge/captures");
   arenaRuns = () => this.request<ArenaRun[]>("GET", "/api/arena/runs");
   rateArena = (id: string, slot: string, score: number) => this.request("POST", `/api/arena/runs/${id}/rate`, { slot, score });
   exportArena = () => this.request<{ file: string; runs: number }>("POST", "/api/arena/export");

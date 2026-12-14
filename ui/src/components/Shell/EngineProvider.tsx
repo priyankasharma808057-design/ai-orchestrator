@@ -143,6 +143,18 @@ export function EngineProvider({ client, dataDir, children }: { client: EngineCl
     refreshProjects().catch(() => {});
   }, [refreshProjects]);
 
+  // Other Sutra windows (the quick bar) follow the project picked in the main window.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === ACTIVE_PROJECT_KEY && e.newValue) {
+        setProjectId(e.newValue);
+        refreshProjects().catch(() => {});
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [refreshProjects]);
+
   const selectProject = useCallback((id: string) => {
     localStorage.setItem(ACTIVE_PROJECT_KEY, id);
     setProjectId(id);

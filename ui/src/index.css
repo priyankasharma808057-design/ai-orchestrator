@@ -133,3 +133,9 @@ pre,
   --series-3: #00b894;
   --chart-grid: #e8eaef;
 }
+
+/* Companion windows (floating companion, quick bar, tray panel, capture) are transparent. */
+html.overlay-window,
+html.overlay-window body {
+  background: transparent;
+}

@@ -1,14 +1,18 @@
 // Release builds are GUI apps: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod capture;
+mod desktop;
+mod explorer;
 mod paths;
 mod sidecar;
 
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
+use desktop::DesktopState;
 use sidecar::Sidecar;
 
 /// What the UI needs to reach the engine. The token is generated fresh on every launch.
@@ -54,25 +58,55 @@ fn start_engine(app: &AppHandle) -> EngineInfo {
 
 fn main() {
     tauri::Builder::default()
-        // Must be registered first: a second launch focuses the running window and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+        // Must be registered first: a second launch hands over its arguments and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            desktop::show_main(app);
+            desktop::queue_launch(app, args);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState { engine: Mutex::new(EngineInfo::Starting), sidecar: Mutex::new(None) })
-        .invoke_handler(tauri::generate_handler![engine_info])
+        .manage(DesktopState::default())
+        .invoke_handler(tauri::generate_handler![
+            engine_info,
+            desktop::desktop_show_main,
+            desktop::desktop_show_quickbar,
+            desktop::desktop_set_hud_visible,
+            desktop::desktop_set_hotkey,
+            desktop::desktop_hotkey,
+            desktop::desktop_panic,
+            desktop::desktop_take_launch_requests,
+            desktop::desktop_explorer_menu,
+            desktop::desktop_set_explorer_menu,
+            desktop::desktop_start_capture,
+            desktop::desktop_capture_region,
+            desktop::desktop_cancel_capture,
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
+            desktop::create_overlays(&handle)?;
+            desktop::create_tray(&handle)?;
+            // The UI re-registers the user's chosen hotkey once settings load.
+            if let Err(e) = desktop::register_hotkey(&handle, desktop::DEFAULT_HOTKEY) {
+                eprintln!("Quick bar hotkey: {e}");
+            }
+            desktop::queue_launch(&handle, std::env::args().collect());
+
+            let engine_handle = handle.clone();
             std::thread::spawn(move || {
-                let info = start_engine(&handle);
-                *handle.state::<AppState>().engine.lock().expect("engine state poisoned") = info.clone();
-                let _ = handle.emit("engine://status", info);
+                let info = start_engine(&engine_handle);
+                *engine_handle.state::<AppState>().engine.lock().expect("engine state poisoned") = info.clone();
+                let _ = engine_handle.emit("engine://status", info);
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The overlays are hidden, never closed, so closing the main window must end the app.
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { .. } = event {
+                    window.app_handle().exit(0);
+                }
+            }
         })
         .build(tauri::generate_context!())
         .expect("failed to build Sutra")

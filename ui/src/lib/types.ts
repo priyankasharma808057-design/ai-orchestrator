@@ -1,3 +1,5 @@
+import type { Job } from "./hub";
+
 export type Tier = "green" | "yellow" | "red";
 
 export type EngineInfo =
@@ -108,6 +110,12 @@ export interface Settings {
   hud_click_through: boolean;
   quickbar_hotkey: string;
   explorer_menu: boolean;
+  voice_model: "tiny" | "base" | "small";
+  voice_language: string;
+  quick_slot: string;
+  bridge_enabled: boolean;
+  bridge_port: number;
+  bridge_network_logs: boolean;
   rag_chunk_chars: number;
   [key: string]: unknown;
 }
@@ -343,7 +351,9 @@ export type ServerMessage =
   | { type: "budgets"; budgets: Budgets }
   | { type: "workers.changed" }
   | { type: "worker.key"; slot: string; key: string; state: "cooling" | "rejected"; seconds?: number }
-  | RuleSuggestion;
+  | RuleSuggestion
+  | { type: "panic"; tasks: number; jobs: number; approvals_denied: number; spending_paused: boolean }
+  | { type: "bridge.capture"; capture: BridgeCapture };
 
 // --- Phase 3 ------------------------------------------------------------------
 export type PonytailMode = "off" | "lite" | "full" | "ultra";
@@ -379,4 +389,78 @@ export interface HistoryState {
   git: boolean;
   commits: CommitInfo[];
   worktrees?: { path: string; branch: string; head: string }[];
+}
+
+// --- Phase 5: desktop companions ---------------------------------------------------
+
+export interface DesktopTask {
+  id: string;
+  prompt: string;
+  status: string;
+  project_id: string;
+  cost_usd: number;
+  steps_done: number;
+  steps: number;
+  workers: string[];
+  current: string | null;
+}
+
+export interface DesktopStatus {
+  engine: "ok";
+  uptime_s: number;
+  tasks: DesktopTask[];
+  slots: { id: string; label: string; model: string; health: "ok" | "cooling" | "down" | "capped" | "off"; spent_usd: number; budget_usd: number | null }[];
+  jobs: Job[];
+  approvals: number;
+  paused: boolean;
+  llm: { running: boolean; available: boolean };
+  voice: boolean;
+  bridge: boolean;
+}
+
+export interface PanicResult {
+  tasks: number;
+  jobs: number;
+  approvals_denied: number;
+  spending_paused: boolean;
+}
+
+export type QuickMode = "ask" | "task" | "read";
+
+export type QuickResult =
+  | { mode: "ask"; slot: string; label: string; text: string; cost_usd: number; masked_values: number }
+  | { mode: "task"; task: Task }
+  | { mode: "read"; text: string };
+
+export interface VoiceStatus {
+  ready: boolean;
+  binary: string | null;
+  model: string;
+  model_present: boolean;
+  language: string;
+  reason: string | null;
+}
+
+export interface BridgeCapture {
+  id: string;
+  at: number;
+  page_url: string;
+  title: string;
+  note: string;
+  element: { selector: string; outer_html: string; css: Record<string, string> } | null;
+  console: { level: string; text: string; source: string; count: number }[];
+  network: { method: string; url: string; status: number; ms: number; type: string; size: number }[];
+  masked_values?: number;
+  network_dropped?: boolean;
+}
+
+export interface BridgeStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  error: string | null;
+  key: string;
+  extension_id: string;
+  network_logs: boolean;
+  captures: number;
 }

@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlays",
+  "description": "Floating companion, quick bar, tray panel and capture overlay: hide themselves, pass clicks through, and be dragged",
+  "windows": ["hud", "quickbar", "tray", "capture"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-ignore-cursor-events",
+    "core:window:allow-start-dragging",
+    "dialog:allow-open"
+  ]
+}
