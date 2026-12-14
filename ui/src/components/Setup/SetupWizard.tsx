@@ -1,7 +1,8 @@
 import { motion } from "framer-motion";
 import { CheckCircle2, CircleDashed, Cpu, Download, Loader2, OctagonX, XCircle } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
+import sutraLoader from "../../assets/sutra-loader.gif";
 import type { Requirement, SetupProgress, SetupState } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx, formatBytes } from "../ui";
@@ -55,6 +56,23 @@ export function RequirementRow({ req, progress }: { req: Requirement; progress?:
           </div>
         </div>
       )}
+    </li>
+  );
+}
+
+/** Sutra's looping emblem, shown centred directly above the local model's download bar. */
+export function SutraLoader({ active }: { active: boolean }) {
+  return (
+    <li className="flex justify-center py-1" aria-hidden={!active}>
+      <img
+        src={sutraLoader}
+        alt={active ? "Sutra is setting up" : "Sutra"}
+        width={288}
+        height={162}
+        draggable={false}
+        className="sutra-loader"
+        data-testid="sutra-loader"
+      />
     </li>
   );
 }
@@ -127,14 +145,14 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
       <motion.div
         initial={{ opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        className="flex max-h-[90vh] w-[620px] flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+        className="sutra-obsidian flex max-h-[90vh] w-[620px] flex-col overflow-hidden rounded-2xl"
         role="dialog"
         aria-label="Setup"
       >
         <div className="border-b border-line px-5 py-4">
           <div className="text-[16px] font-semibold">{force ? "Verify and repair" : "Set up Sutra"}</div>
           <div className="mt-1 text-[12.5px] text-muted">
-            Everything stays inside the app's folder. Downloads resume if the connection drops.
+            Everything is kept in Sutra's data folder on this PC. Downloads resume if the connection drops.
           </div>
           <div className="mt-3 flex flex-wrap gap-3 font-mono text-[11px] text-faint">
             <span className="flex items-center gap-1">
@@ -148,7 +166,10 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <ul className="space-y-2">
             {state.requirements.map((r) => (
-              <RequirementRow key={r.id} req={r} progress={setupProgress[r.id]} />
+              <Fragment key={r.id}>
+                {r.id === "model" && <SutraLoader active={Boolean(setupProgress.model) || installing} />}
+                <RequirementRow req={r} progress={setupProgress[r.id]} />
+              </Fragment>
             ))}
           </ul>
 

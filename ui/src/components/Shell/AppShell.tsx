@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { cx } from "../ui";
 import { useEngine } from "./EngineProvider";
+import sutraIcon from "../../assets/sutra-icon.png";
 
 export type View = "playground" | "dashboard" | "board" | "arena" | "mcp" | "settings";
 
@@ -55,9 +56,7 @@ export function AppShell({
   return (
     <div className="flex h-full">
       <nav className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-card py-3">
-        <div className="mb-3 grid size-8 place-items-center rounded-lg border border-accent/40 bg-accent/10" title="Sutra">
-          <SutraMark className="size-5 text-accent" />
-        </div>
+        <img src={sutraIcon} alt="Sutra" title="Sutra" width={32} height={32} draggable={false} className="mb-3 size-8 rounded-lg" />
         {NAV.map(({ id, label, icon: Icon, phase }) => {
           const on = enabled.includes(id);
           return (
@@ -124,17 +123,5 @@ export function AppShell({
         </footer>
       </div>
     </div>
-  );
-}
-
-/** The Sutra mark: one thread looping through three knots. */
-export function SutraMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className={className} aria-hidden="true">
-      <path d="M3 17c3 0 4-10 7-10s3 10 6 10 3-10 5-10" />
-      <circle cx="6.6" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="12.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="18.4" cy="12" r="1.4" fill="currentColor" stroke="none" />
-    </svg>
   );
 }

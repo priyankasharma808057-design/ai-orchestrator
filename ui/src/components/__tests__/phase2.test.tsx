@@ -71,6 +71,11 @@ describe("SetupWizard", () => {
     render(withEngine(<SetupWizard onClose={onClose} />));
     expect(await screen.findByText("Local Watchdog model")).toBeTruthy();
     expect(screen.getByText("8 cores")).toBeTruthy();
+    // The looping Sutra emblem sits directly above the model's row (and its download bar).
+    const loader = screen.getByTestId("sutra-loader");
+    const modelRow = screen.getByTestId("req-model");
+    expect(loader.closest("li")?.nextElementSibling).toBe(modelRow);
+    expect(screen.getByRole("dialog").className).toContain("sutra-obsidian");
     fireEvent.click(screen.getByText("Install 1 missing"));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/setup/install")).toBe(true));
     expect(await screen.findByText("Cancel")).toBeTruthy();
