@@ -1,0 +1,5 @@
+fastapi>=0.115,<1
+uvicorn>=0.35,<1
+websockets>=13
+# Vault fallback for non-Windows development only; Windows uses DPAPI via ctypes.
+cryptography>=42; sys_platform != "win32"

@@ -1,0 +1,29 @@
+# Dependencies and build output
+node_modules/
+ui/dist/
+src-tauri/target/
+src-tauri/gen/
+dist/
+build/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.build/
+*.dist/
+*.onefile-build/
+
+# Portable runtime folders (created next to the exe at first launch)
+/bin/
+/models/
+/data/
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
