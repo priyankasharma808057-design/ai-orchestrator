@@ -48,6 +48,7 @@ export function DesktopSync({ onOpenPlayground }: { onOpenPlayground: () => void
 
   const hudMode = settings?.hud_mode;
   const hotkey = settings?.quickbar_hotkey;
+  const hotkeyTarget = settings?.hotkey_target;
 
   useEffect(() => {
     if (hudMode) void desktop.setHudVisible(hudMode !== "off");
@@ -62,6 +63,10 @@ export function DesktopSync({ onOpenPlayground }: { onOpenPlayground: () => void
       })
       .catch((e) => notify(`Quick bar shortcut: ${e instanceof Error ? e.message : String(e)}`, "danger"));
   }, [hotkey, notify]);
+
+  useEffect(() => {
+    if (hotkeyTarget) void desktop.setHotkeyTarget(hotkeyTarget).catch(() => {});
+  }, [hotkeyTarget]);
 
   // The tray menu can switch the companion on or off; remember that choice.
   useEffect(

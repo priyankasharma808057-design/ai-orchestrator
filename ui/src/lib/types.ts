@@ -110,8 +110,22 @@ export interface Settings {
   hud_click_through: boolean;
   quickbar_hotkey: string;
   explorer_menu: boolean;
-  voice_model: "tiny" | "base" | "small";
+  voice_model: "auto" | "tiny" | "base" | "small" | "base-q5_1" | "small-q5_1";
   voice_language: string;
+  performance_profile: "auto" | "lite" | "balanced" | "performance";
+  skip_local_llm: boolean;
+  hotkey_target: "aurora" | "quickbar";
+  aurora_project: string;
+  wake_word: boolean;
+  guider_slot: string;
+  worker_fast_slot: string;
+  worker_deep_slot: string;
+  worker_fallback_slot: string;
+  search_provider: "auto" | "tavily" | "brave" | "duckduckgo";
+  mcp_idle_seconds: number;
+  voice_reply_mode: "auto" | "always" | "chimes";
+  voice_hi: string;
+  voice_en: string;
   quick_slot: string;
   bridge_enabled: boolean;
   bridge_port: number;
@@ -353,7 +367,8 @@ export type ServerMessage =
   | { type: "worker.key"; slot: string; key: string; state: "cooling" | "rejected"; seconds?: number }
   | RuleSuggestion
   | { type: "panic"; tasks: number; jobs: number; approvals_denied: number; spending_paused: boolean }
-  | { type: "bridge.capture"; capture: BridgeCapture };
+  | { type: "bridge.capture"; capture: BridgeCapture }
+  | import("./aurora").AuroraMessage;
 
 // --- Phase 3 ------------------------------------------------------------------
 export type PonytailMode = "off" | "lite" | "full" | "ultra";

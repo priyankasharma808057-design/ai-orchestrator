@@ -4,8 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import { inTauri } from "./engine";
 
 /** Which Sutra window this bundle is running in. Every window loads the same UI. */
-export type WindowKind = "main" | "hud" | "quickbar" | "tray" | "capture";
-const KINDS: WindowKind[] = ["main", "hud", "quickbar", "tray", "capture"];
+export type WindowKind = "main" | "hud" | "quickbar" | "tray" | "capture" | "aurora";
+const KINDS: WindowKind[] = ["main", "hud", "quickbar", "tray", "capture", "aurora"];
 
 export function windowKind(): WindowKind {
   // Browser development: open http://localhost:1420/?window=hud to preview a companion window.
@@ -38,6 +38,20 @@ export const desktop = {
   captureRegion: (x: number, y: number, width: number, height: number) =>
     call<string>("desktop_capture_region", { x, y, width, height }, ""),
   cancelCapture: () => call("desktop_cancel_capture", undefined, undefined),
+  setHotkeyTarget: (target: "aurora" | "quickbar") => call<string>("desktop_set_hotkey_target", { target }, target),
+};
+
+/** The Aurora HUD pill. Every call is a no-op outside the desktop shell. */
+export const aurora = {
+  show: (state?: string) => call("aurora_show", { state }, undefined),
+  hide: () => call("aurora_hide", undefined, undefined),
+  resize: (width: number, height: number) => call("aurora_resize", { width, height }, undefined),
+  setInteractive: (interactive: boolean) => call("aurora_set_interactive", { interactive }, undefined),
+  chime: (name: string) => call("aurora_chime", { name }, undefined),
+  playReply: (path: string, chime: string | null) => call("aurora_play_reply", { path, chime }, undefined),
+  stopAudio: () => call("aurora_stop_audio", undefined, undefined),
+  paste: (text: string) => call("aurora_paste", { text }, undefined),
+  press: (key: "enter" | "escape") => call("aurora_press", { key }, undefined),
 };
 
 /** Subscribes to a desktop event. Returns an unsubscribe function; a no-op outside the desktop shell. */

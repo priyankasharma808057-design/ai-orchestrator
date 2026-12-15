@@ -9,7 +9,7 @@ import { Field, inputCls, Section, Toggle } from "../Settings/SettingsPage";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx } from "../ui";
 
-function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="min-w-0">
@@ -21,7 +21,7 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
   );
 }
 
-function useSave() {
+export function useSave() {
   const { client, setSettings } = useEngine();
   const [error, setError] = useState<string | null>(null);
   const save = useCallback(
@@ -136,8 +136,11 @@ function VoiceSection() {
           ))}
         </select>
       </Row>
-      <Row label="Voice model" hint="Base is a good balance. Small is more accurate and slower.">
+      <Row label="Voice model" hint="Auto follows the performance profile: base on Lite, small on Balanced and Performance.">
         <select className={cx(inputCls, "w-36")} value={settings.voice_model} onChange={(e) => void save({ voice_model: e.target.value as Settings["voice_model"] })} aria-label="Voice model">
+          <option value="auto">Auto (by profile)</option>
+          <option value="base-q5_1">Base, compact (57 MB)</option>
+          <option value="small-q5_1">Small, compact (181 MB)</option>
           <option value="tiny">Tiny (75 MB)</option>
           <option value="base">Base (142 MB)</option>
           <option value="small">Small (466 MB)</option>

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { AuroraHUD } from "./components/Aurora/AuroraHUD";
+import { AuroraSettings } from "./components/Aurora/AuroraSettings";
 import { ApprovalModal } from "./components/ApprovalModal/ApprovalModal";
 import { CaptureOverlay } from "./components/Desktop/CaptureOverlay";
 import { DesktopSettings } from "./components/Desktop/DesktopSettings";
@@ -38,7 +40,7 @@ function Workspace({ warnings }: { warnings: string[] }) {
     <>
       <AppShell warnings={warnings} view={view} enabled={ENABLED} onNavigate={setView}>
         {view === "settings" ? (
-          <SettingsPage onRepair={() => setWizard("repair")} extra={<DesktopSettings />} />
+          <SettingsPage onRepair={() => setWizard("repair")} extra={<><AuroraSettings /><DesktopSettings /></>} />
         ) : view === "dashboard" ? (
           <Dashboard />
         ) : view === "board" ? (
@@ -59,6 +61,7 @@ function Workspace({ warnings }: { warnings: string[] }) {
 }
 
 function Companion({ kind }: { kind: Exclude<WindowKind, "main" | "capture"> }) {
+  if (kind === "aurora") return <AuroraHUD />;
   return kind === "hud" ? <FloatingHUD /> : kind === "quickbar" ? <QuickBar /> : <TrayPanel />;
 }
 

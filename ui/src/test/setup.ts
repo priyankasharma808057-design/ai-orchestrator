@@ -27,3 +27,6 @@ if (!("DOMMatrixReadOnly" in globalThis)) {
   }
   Object.defineProperty(globalThis, "DOMMatrixReadOnly", { value: DOMMatrixStub, writable: true });
 }
+
+// framer-motion's height animation calls window.scrollTo, which jsdom does not implement.
+Object.defineProperty(window, "scrollTo", { value: () => {}, writable: true });

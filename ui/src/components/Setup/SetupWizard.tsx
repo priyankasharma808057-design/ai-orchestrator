@@ -1,9 +1,12 @@
 import { motion } from "framer-motion";
 import { CheckCircle2, CircleDashed, Cpu, Download, Loader2, OctagonX, XCircle } from "lucide-react";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import sutraLoader from "../../assets/sutra-loader.gif";
+import { auroraApi, type AssetsPlan } from "../../lib/aurora";
 import type { Requirement, SetupProgress, SetupState } from "../../lib/types";
+import { AssetsList } from "../Aurora/AuroraSettings";
+import { Toggle } from "../Settings/SettingsPage";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx, formatBytes } from "../ui";
 
@@ -91,6 +94,78 @@ export function SutraLoader({ active }: { active: boolean }) {
         data-testid="sutra-loader"
       />
     </li>
+  );
+}
+
+/**
+ * The voice and model files the Aurora HUD uses: whisper, Piper and its voices, and Qwen3-4B
+ * matched to the performance profile. Downloads resume and are checked against SHA-256.
+ */
+export function AssetsStep() {
+  const { client, subscribe, setSettings } = useEngine();
+  const api = useMemo(() => auroraApi(client), [client]);
+  const [plan, setPlan] = useState<AssetsPlan | null>(null);
+  const [progress, setProgress] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    api.assets().then(setPlan).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, [api]);
+
+  useEffect(() => {
+    reload();
+    return subscribe((m) => {
+      if (m.type === "assets.progress") {
+        const text = m.total_mb ? `${Math.round(((m.done_mb ?? 0) / m.total_mb) * 100)}%` : m.status === "ok" ? "Ready" : m.status === "error" ? "Failed" : "Working";
+        setProgress((p) => ({ ...p, [m.id]: text }));
+        if (m.status === "error") setError(m.message);
+      } else if (m.type === "assets.done") {
+        setProgress({});
+        reload();
+      }
+    });
+  }, [reload, subscribe]);
+
+  if (!plan) return null;
+  const skip = async (v: boolean) => {
+    setSettings(await client.updateSettings({ skip_local_llm: v }));
+    reload();
+  };
+  const start = async () => {
+    setError(null);
+    try {
+      await api.installAssets();
+      reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-line px-3 py-3" data-testid="assets-step">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-medium">Voice and AI files</div>
+          <div className="text-[12px] text-muted">Speech to text, voice replies and the local model, picked for this PC.</div>
+        </div>
+        {plan.installing ? (
+          <Button variant="danger" onClick={() => void api.cancelAssets().then(reload)}>Stop</Button>
+        ) : (
+          <Button variant="primary" disabled={plan.recommended.length === 0} onClick={() => void start()}>
+            <Download className="size-4" /> {plan.recommended.length ? `Download ${Math.round(plan.download_mb)} MB` : "All ready"}
+          </Button>
+        )}
+      </div>
+      <label className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2 text-[12.5px]">
+        <span>
+          Skip Local LLM (Use Cloud Guider AI Only)
+          <span className="block text-[11px] text-faint">Leaves out the 2 to 2.8 GB model. Requests that need AI go to your cloud Guider.</span>
+        </span>
+        <Toggle label="Skip Local LLM" checked={plan.skip_local_llm} onChange={(v) => void skip(v)} />
+      </label>
+      <AssetsList plan={plan} progress={progress} />
+      {error && <p className="text-[12px] text-danger">{error}</p>}
+    </div>
   );
 }
 
@@ -190,6 +265,8 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
               </Fragment>
             ))}
           </ul>
+
+          <AssetsStep />
 
           {state.model_presets?.length ? (
             <label className="block text-[12.5px]">
