@@ -45,6 +45,7 @@ log = logging.getLogger("engine.router")
 LISTEN_MS = 2500
 PILL_SECONDS = 2
 SESSION_TTL = 300
+MAX_REVERTS = 10
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 ORDINALS = {"first": 1, "pehla": 1, "pehle": 1, "pahla": 1, "ek": 1, "one": 1,
@@ -134,6 +135,7 @@ class CommandRouter:
         self.lane = lane
         self.sessions: dict[str, Session] = {}
         self.tasks: dict[str, asyncio.Task] = {}
+        self.reverts: dict[str, Any] = {}
 
     # --- payloads ---------------------------------------------------------------------------
     @staticmethod
@@ -190,6 +192,13 @@ class CommandRouter:
         else:
             log.debug("Tier 1 skipped: %s", why)
         return self.tier2(text)
+
+    async def revert(self, report_id: str) -> dict[str, Any]:
+        """The drawer's Revert: puts the project's files back as they were before that run's edits."""
+        tools = self.reverts.pop(report_id, None)
+        if tools is None:
+            raise KeyError(report_id)
+        return await tools.undo()
 
     def cancel(self, session: str) -> dict[str, Any]:
         self.sessions.pop(session, None)
@@ -273,8 +282,13 @@ class CommandRouter:
                 tools = self._tools_for()
                 report = await self.dispatcher.dispatch(text, tools=tools, web_only=self.web_search)
                 state = "success" if report.get("status") == "done" else "blocked"
-                payload = self.payload(s.id, state, "Done" if state == "success" else "Stopped", tier=2,
-                                       result=hoverboard.dispatch_report(report))
+                diffs = await tools.changes() if tools is not None and report.get("undo") else None
+                card = hoverboard.dispatch_report(report, diffs=diffs)
+                if diffs:
+                    self.reverts[card["id"]] = tools
+                    while len(self.reverts) > MAX_REVERTS:
+                        self.reverts.pop(next(iter(self.reverts)))
+                payload = self.payload(s.id, state, "Done" if state == "success" else "Stopped", tier=2, result=card)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001

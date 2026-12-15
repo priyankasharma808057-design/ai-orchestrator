@@ -101,6 +101,7 @@ class ChipIn(BaseModel):
 
 def register(api: APIRouter, engine: "Engine") -> None:
     opens: dict[str, Resolution] = {}
+    replies: set[asyncio.Task] = set()
 
     def issue_opens(payload: dict[str, Any]) -> dict[str, Any]:
         """The HUD never sends a path back: each open action gets a one-use id the engine launches."""
@@ -115,11 +116,21 @@ def register(api: APIRouter, engine: "Engine") -> None:
                 action.pop("target", None)
         return payload
 
+    def finished(payload: dict[str, Any]) -> dict[str, Any]:
+        """Results that come straight back (not through the lane or a Tier 2 run) get their voice reply here."""
+        result = payload.get("result") or {}
+        if payload.get("state") in ("success", "blocked") and result.get("spoken_brief") and not result.get("job"):
+            outcome = "success" if payload["state"] == "success" else "blocked"
+            task = asyncio.create_task(engine.speak_result(payload.get("session"), result, outcome))
+            replies.add(task)
+            task.add_done_callback(replies.discard)
+        return issue_opens(payload)
+
     def track(payload: dict[str, Any], via_voice: bool) -> dict[str, Any]:
         if via_voice:
             engine.mark_voice(payload.get("session"))
             engine.mark_voice((payload.get("result") or {}).get("job"))
-        return issue_opens(payload)
+        return finished(payload)
 
     # --- Aurora HUD -------------------------------------------------------------------
     @api.post("/aurora/route")
@@ -128,7 +139,7 @@ def register(api: APIRouter, engine: "Engine") -> None:
 
     @api.post("/aurora/event")
     async def aurora_event(body: EventIn) -> dict:
-        return issue_opens(await engine.router.event(body.session, body.kind, body.value))
+        return finished(await engine.router.event(body.session, body.kind, body.value))
 
     @api.post("/aurora/cancel")
     def aurora_cancel(body: SessionIn) -> dict:
@@ -145,6 +156,15 @@ def register(api: APIRouter, engine: "Engine") -> None:
         except OSError as exc:
             raise HTTPException(500, f"Couldn't open {res.label}: {exc}") from exc
         return {"opened": res.label}
+
+    @api.post("/aurora/revert/{report_id}")
+    async def aurora_revert(report_id: str) -> dict:
+        try:
+            return await engine.router.revert(report_id)
+        except KeyError as exc:
+            raise HTTPException(404, "That change can no longer be reverted from here. Use History.") from exc
+        except Exception as exc:  # noqa: BLE001 - git errors reach the person as a message
+            raise HTTPException(500, f"Revert failed: {exc}") from exc
 
     @api.get("/aurora/apps")
     def aurora_apps() -> dict:

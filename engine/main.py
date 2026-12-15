@@ -362,9 +362,12 @@ class Engine:
             outcome = "success" if report.get("status") == "done" else "blocked"
         else:
             return
+        await self.speak_result(ident, report, outcome)
+
+    async def speak_result(self, ident: str | None, report: dict[str, Any], outcome: str) -> None:
         spoken = str(report.get("spoken_brief") or "").strip()
         via_voice = ident in self._voice_ids
-        self._voice_ids.discard(ident)
+        self._voice_ids.discard(ident or "")
         if not spoken:
             return
         try:

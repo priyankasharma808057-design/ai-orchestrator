@@ -179,6 +179,34 @@ class WorkspaceTools:
             raise ToolError("Nothing to undo: no snapshot was taken")
         return await self.git.rollback(str(self.root), self.baseline)
 
+    async def changes(self, max_files: int = 20, max_chars: int = 8000) -> list[dict[str, Any]]:
+        """Per-file diffs since the snapshot taken before the first edit, for the report drawer."""
+        if not (self.git and self.baseline):
+            return []
+        root = str(self.root)
+        _, out, _ = await self.git.run(root, "diff", "--no-color", "--no-ext-diff", self.baseline, check=False)
+        files: list[dict[str, Any]] = []
+        for chunk in re.split(r"(?m)^(?=diff --git )", out):
+            m = re.match(r"diff --git a/(.+?) b/(.+)", chunk)
+            if not m:
+                continue
+            lines = chunk.splitlines()
+            files.append({"path": m.group(2), "patch": self.mask(chunk[:max_chars]),
+                          "added": sum(1 for x in lines if x.startswith("+") and not x.startswith("+++")),
+                          "removed": sum(1 for x in lines if x.startswith("-") and not x.startswith("---")),
+                          "cut": len(chunk) > max_chars})
+        _, extra, _ = await self.git.run(root, "ls-files", "--others", "--exclude-standard", check=False)
+        for rel in [x for x in extra.splitlines() if x.strip()]:
+            path = self.root / rel
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")[:max_chars]
+            except OSError:
+                continue
+            patch = f"new file {rel}\n" + "".join(f"+{line}\n" for line in text.splitlines())
+            files.append({"path": rel, "patch": self.mask(patch), "added": text.count("\n") + 1, "removed": 0,
+                          "cut": False, "new": True})
+        return files[:max_files]
+
     # --- dispatch --------------------------------------------------------------------
     async def call(self, name: str, args: dict[str, Any] | None) -> dict[str, Any]:
         args = args if isinstance(args, dict) else {}

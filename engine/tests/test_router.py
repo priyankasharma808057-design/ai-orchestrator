@@ -346,8 +346,47 @@ def test_workspace_undo_rolls_back_the_run(tmp_path, paths, project):
     git = Git(lambda: GIT, worktree_root=tmp_path / "wt")
     t = make_tools(paths, project, git=git)
     run(t.call("apply_patch", {"path": "src/main.py", "old": "print('hi')", "new": "print('bye')"}))
+    run(t.call("create_file", {"path": "notes.txt", "content": "one\ntwo\n"}))
     assert t.baseline
+    changes = {c["path"]: c for c in run(t.changes())}
+    assert changes["src/main.py"]["added"] == 1 and changes["src/main.py"]["removed"] == 1
+    assert "+print('bye')" in changes["src/main.py"]["patch"]
+    assert changes["notes.txt"]["new"] and "+two" in changes["notes.txt"]["patch"]
     run(t.undo())
+    assert (project / "src" / "main.py").read_text() == "print('hi')\n"
+
+
+@pytest.mark.skipif(GIT is None, reason="git not installed")
+def test_router_report_carries_diffs_and_reverts(tmp_path, paths, project):
+    git = Git(lambda: GIT, worktree_root=tmp_path / "wt")
+    tools = make_tools(paths, project, git=git)
+    events = []
+
+    class Dispatcher:
+        def ready(self):
+            return True, ""
+
+        async def dispatch(self, text, tools=None, web_only=None):
+            await tools.call("apply_patch", {"path": "src/main.py", "old": "print('hi')", "new": "print('bye')"})
+            return {"status": "done", "summary": "Changed the greeting.", "changed": ["src/main.py"], "undo": True}
+
+    async def emit(e):
+        events.append(e)
+
+    r = CommandRouter(resolver=resolver(tmp_path), contacts=contacts(tmp_path), dispatcher=Dispatcher(), emit=emit,
+                      tools_for=lambda: tools)
+
+    async def go():
+        r.tier2("change the greeting")
+        await asyncio.gather(*r.tasks.values())
+        card = events[-1]["result"]
+        assert card["details"]["sections"][0]["type"] == "diff"
+        assert card["details"]["sections"][0]["files"][0]["path"] == "src/main.py"
+        await r.revert(card["id"])
+        with pytest.raises(KeyError):
+            await r.revert(card["id"])
+
+    run(go())
     assert (project / "src" / "main.py").read_text() == "print('hi')\n"
 
 
