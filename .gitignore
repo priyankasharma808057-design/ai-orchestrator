@@ -27,3 +27,6 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
+
+# Nuitka crash reports
+nuitka-crash-report.xml

@@ -1,6 +1,8 @@
 // Release builds are GUI apps: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
+mod aurora;
 mod capture;
 mod desktop;
 mod explorer;
@@ -94,6 +96,16 @@ fn main() {
             desktop::desktop_start_capture,
             desktop::desktop_capture_region,
             desktop::desktop_cancel_capture,
+            desktop::desktop_set_hotkey_target,
+            aurora::aurora_show,
+            aurora::aurora_hide,
+            aurora::aurora_resize,
+            aurora::aurora_set_interactive,
+            aurora::aurora_chime,
+            aurora::aurora_play_reply,
+            aurora::aurora_stop_audio,
+            aurora::aurora_paste,
+            aurora::aurora_press,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

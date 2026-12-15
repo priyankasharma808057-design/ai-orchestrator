@@ -35,6 +35,8 @@ pub const CAPTURE: &str = "capture";
 #[derive(Default)]
 pub struct DesktopState {
     pub hotkey: Mutex<Option<String>>,
+    /// What the hotkey opens: "aurora" (default) or "quickbar".
+    pub hotkey_target: Mutex<Option<String>>,
     pub launch: Mutex<Vec<LaunchRequest>>,
     pub hud_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
@@ -47,8 +49,9 @@ struct Overlay {
     focused: bool,
 }
 
-const OVERLAYS: [Overlay; 3] = [
+const OVERLAYS: [Overlay; 4] = [
     Overlay { label: HUD, title: "Sutra companion", width: 360.0, height: 128.0, focused: false },
+    Overlay { label: crate::aurora::AURORA, title: "Sutra", width: crate::aurora::WIDTH, height: crate::aurora::HEIGHT, focused: false },
     Overlay { label: QUICKBAR, title: "Sutra quick bar", width: 720.0, height: 480.0, focused: true },
     Overlay { label: TRAY, title: "Sutra status", width: 340.0, height: 470.0, focused: true },
 ];
@@ -72,6 +75,7 @@ pub fn create_overlays(app: &AppHandle) -> tauri::Result<()> {
         overlay_builder(app, o.label, o.title).inner_size(o.width, o.height).focused(o.focused).build()?;
     }
     place_hud(app);
+    crate::aurora::configure(app);
     Ok(())
 }
 
@@ -231,7 +235,12 @@ pub fn register_hotkey(app: &AppHandle, wanted: &str) -> Result<String, String> 
     let attempt = |s: Shortcut| {
         shortcuts.on_shortcut(s, |app, _shortcut, event| {
             if event.state == ShortcutState::Pressed {
-                toggle_quickbar(app);
+                let target = app.state::<DesktopState>().hotkey_target.lock().expect("desktop state poisoned").clone();
+                if target.as_deref() == Some("quickbar") {
+                    toggle_quickbar(app);
+                } else {
+                    crate::aurora::summon(app, "listening");
+                }
             }
         })
     };
@@ -321,7 +330,7 @@ pub fn panic_stop_blocking(app: &AppHandle) -> PanicOutcome {
 
 // --- commands the UI calls ----------------------------------------------------------------
 
-fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     match &*app.state::<AppState>().engine.lock().expect("engine state poisoned") {
         EngineInfo::Ready { data_dir, .. } => Ok(PathBuf::from(data_dir)),
         _ => Err("Sutra is still starting".into()),
@@ -346,6 +355,16 @@ pub fn desktop_set_hud_visible(app: AppHandle, visible: bool) {
 #[tauri::command]
 pub fn desktop_set_hotkey(app: AppHandle, hotkey: String) -> Result<String, String> {
     register_hotkey(&app, &hotkey)
+}
+
+/// "aurora" (the HUD listens) or "quickbar" (the typed quick bar).
+#[tauri::command]
+pub fn desktop_set_hotkey_target(app: AppHandle, target: String) -> Result<String, String> {
+    if target != "aurora" && target != "quickbar" {
+        return Err("The hotkey opens either aurora or quickbar".into());
+    }
+    *app.state::<DesktopState>().hotkey_target.lock().expect("desktop state poisoned") = Some(target.clone());
+    Ok(target)
 }
 
 #[tauri::command]
