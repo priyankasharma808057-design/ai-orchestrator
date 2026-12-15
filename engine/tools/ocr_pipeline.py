@@ -154,6 +154,23 @@ def _box(points: Any) -> tuple[float, float, float, float]:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+RAPIDOCR_STAGES = ("ch_ppocr_v3_det", "ch_ppocr_v2_cls", "ch_ppocr_v3_rec")
+
+
+def _alias_rapidocr_stages() -> None:
+    """rapidocr-onnxruntime 1.x loads its stages by bare name ("ch_ppocr_v3_det") after putting its
+    own folder on sys.path. A compiled engine.exe has no such folder, so register the packaged
+    copies under those names first. Harmless when running from source."""
+    import sys
+
+    for stage in RAPIDOCR_STAGES:
+        if stage not in sys.modules:
+            try:
+                sys.modules[stage] = importlib.import_module(f"rapidocr_onnxruntime.{stage}")
+            except ImportError:
+                pass
+
+
 class RapidOcrBackend:
     """RapidOCR on ONNX Runtime (CPU, ~15 MB of models, no deep-learning framework)."""
 
@@ -171,6 +188,7 @@ class RapidOcrBackend:
         if self._engine is None:
             try:
                 from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-not-found]
+                _alias_rapidocr_stages()
             except ImportError:
                 try:
                     from rapidocr import RapidOCR  # type: ignore[import-not-found,no-redef]

@@ -67,8 +67,16 @@ $psi.EnvironmentVariables["SUTRA_DATA_DIR"] = $SmokeData
 $psi.EnvironmentVariables["SUTRA_TOKEN"] = "smoke-test-token"
 $proc = [System.Diagnostics.Process]::Start($psi)
 $line = $null
+$ocr = $null
 $readTask = $proc.StandardOutput.ReadLineAsync()
 if ($readTask.Wait(60000)) { $line = $readTask.Result }
+if ($line -and $line.StartsWith("SUTRA_READY")) {
+    # The OCR status call imports PyMuPDF, RapidOCR and ONNX Runtime inside the compiled engine.
+    $port = ($line.Substring("SUTRA_READY".Length).Trim() | ConvertFrom-Json).port
+    try {
+        $ocr = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/ocr/status" -Headers @{ "X-Sutra-Token" = "smoke-test-token" } -TimeoutSec 60
+    } catch { $ocr = $null }
+}
 if (-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
 if (Test-Path $SmokeData) { Remove-Item -Recurse -Force -LiteralPath $SmokeData }
 if (-not $line -or -not $line.StartsWith("SUTRA_READY")) {
@@ -76,6 +84,10 @@ if (-not $line -or -not $line.StartsWith("SUTRA_READY")) {
     throw "engine.exe did not report SUTRA_READY. First line: '$line'. Stderr tail: $($err.Substring([Math]::Max(0, $err.Length - 800)))"
 }
 Write-Host "  $line" -ForegroundColor DarkGray
+if (-not $ocr -or -not $ocr.backends.rapidocr) {
+    throw "engine.exe started, but its OCR check failed. Is rapidocr-onnxruntime installed in the build venv?"
+}
+Write-Host "  OCR engines: RapidOCR $($ocr.backends.rapidocr), Windows OCR $($ocr.backends.winrt)" -ForegroundColor DarkGray
 
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 # Replace only what Nuitka produced last time; keep llama, whisper and mingit folders that live beside it.
