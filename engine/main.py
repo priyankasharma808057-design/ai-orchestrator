@@ -68,16 +68,32 @@ from core.watchdog import PreferenceTracker, Watchdog  # noqa: E402
 from core.worker_pool import WorkerPool  # noqa: E402
 from core.config import AlreadyRunning, InstanceLock, Paths, resolve_data_dir, startup_report  # noqa: E402
 from core.events import EventHub  # noqa: E402
-from core.vault import Cipher, Vault, VaultError, default_cipher  # noqa: E402
+from core.vault import Cipher, VaultError  # noqa: E402
 from db.checkpoint import Checkpoints  # noqa: E402
 from db.database import Database  # noqa: E402
 from connectors.custom_builder import BuilderError, ConnectorStore, MacroStore, SAFE_METHODS, StepDenied  # noqa: E402
-from connectors.mcp_client import McpDenied, McpError, McpHub, tool_tier  # noqa: E402
+from connectors.mcp_client import McpDenied, McpError, tool_tier  # noqa: E402
 from connectors.triggers import TriggerError, TriggerManager  # noqa: E402
 from core.analytics import Analytics  # noqa: E402
 from core.bridge import Bridge  # noqa: E402
 from core.voice import Voice  # noqa: E402
-from routes import ai as ai_routes, code as code_routes, desktop as desktop_routes, hub as hub_routes  # noqa: E402
+from core import asset_manager  # noqa: E402
+from core.asset_manager import AssetManager  # noqa: E402
+from core.command_router import CommandRouter  # noqa: E402
+from core.contacts import Contacts  # noqa: E402
+from core.credstore import open_secret_store  # noqa: E402
+from core.dispatcher import GuiderDispatcher  # noqa: E402
+from core.governor import Governor  # noqa: E402
+from core.memories import Memories  # noqa: E402
+from core.task_scheduler import BackgroundLane  # noqa: E402
+from core.voice_output import PiperBackend, VoiceOutput  # noqa: E402
+from connectors.google import GoogleAccount  # noqa: E402
+from connectors.mcp_manager import McpManager  # noqa: E402
+from tools.app_resolver import AppResolver  # noqa: E402
+from tools.web_search import WebSearch  # noqa: E402
+from tools.workspace_tools import WorkspaceTools  # noqa: E402
+from routes import ai as ai_routes, aurora as aurora_routes, code as code_routes, desktop as desktop_routes, \
+    hub as hub_routes  # noqa: E402
 from routes import setup as setup_routes  # noqa: E402
 from tools.ocr_pipeline import OcrError, OcrPipeline, OcrUnavailable, image_part  # noqa: E402
 from workspace.rag_vault import RagVault, VaultIndexError  # noqa: E402
@@ -201,12 +217,15 @@ class Engine:
         self.hub = EventHub()
         self.approvals = ApprovalBroker(self.hub.broadcast, timeout=approval_timeout)
         self.quarantine = Quarantine(paths.quarantine)
-        self.vault = Vault(paths.vault, cipher or default_cipher(paths.data))
+        # Secrets live in Windows Credential Manager (one-time move out of vault.enc); the file vault elsewhere.
+        self.vault = open_secret_store(paths.vault, paths.data, cipher=cipher)
         self.report = startup_report(paths)
+        self.governor = Governor(self.db.settings)
         self.llm = LlmLifecycle(
             server_path=lambda: bootstrap.llama_server_path(paths),
-            model_path=lambda: bootstrap.model_file(paths, self.db.get_setting("llm_url") or bootstrap.DEFAULT_LLM_URL),
+            model_path=lambda: bootstrap.model_file(paths, self.llm_url()),
             settings=self.db.settings, log_dir=paths.logs, emit=self.hub.broadcast,
+            profile=self.governor.profile,
         )
         self.watchdog = Watchdog(self.llm)
         self.pool = WorkerPool(self.db, self.vault, emit=self.hub.broadcast)
@@ -225,7 +244,7 @@ class Engine:
             sandbox_for=self.sandbox, emit=self.emit,
             context=self.repo_maps,
             vcs=_Snapshots(self.git, lambda: bool(self.db.get_setting("git_snapshots"))),
-            worker_rules=lambda project_id: ponytail.worker_rules(self.ponytail_mode(project_id)),
+            worker_rules=self._worker_rules,
             parallel_runner=self.parallel,
             review_diff=self.review_diff,
             tools=None,   # set below, once the MCP hub exists
@@ -237,13 +256,15 @@ class Engine:
             model_path=lambda: self._models_file("ocr_vlm_model"),
             settings=self.db.settings, log_dir=paths.logs, emit=self.hub.broadcast,
             extra_args=lambda: ["--mmproj", str(self._models_file("ocr_vlm_mmproj") or "")],
-            label="local vision model",
+            label="local vision model", profile=self.governor.profile,
         )
         self.ocr = OcrPipeline(settings=self.db.settings, llm=self.llm, vision_cloud=_CloudVision(self),
                                vision_local=_LocalVision(self), approve=self._approve_vision, emit=self.hub.broadcast)
         self.rag = RagVault(self.db, self.ocr, settings=self.db.settings, llm=self.llm, emit=self.hub.broadcast,
                             protected=(paths.root,))
-        self.mcp = McpHub(self.db, self.vault, approve=self.approvals.request, audit=self.audit)
+        self.google = GoogleAccount(self.vault)
+        self.mcp = McpManager(self.db, self.vault, google=self.google, settings=self.db.settings,
+                              approve=self.approvals.request, audit=self.audit)
         self.orchestrator.tools = self.mcp
         self.connectors = ConnectorStore(self.db, self.vault, approve=self.approvals.request, audit=self.audit)
         self.macros = MacroStore(paths.macros, self.db, handlers=self._macro_handlers(), approve=self.approvals.request,
@@ -255,13 +276,101 @@ class Engine:
         self.jobs = hub_routes.Jobs(self.hub.broadcast)
         # Phase 5: push-to-talk voice and the browser DevTools bridge.
         self.voice = Voice(binary=lambda: bootstrap.whisper_path(paths), models_dir=paths.models / "whisper",
-                           scratch=paths.cache / "voice", settings=self.db.settings)
+                           scratch=paths.cache / "voice", settings=self.db.settings,
+                           profile_model=self.profile_whisper)
         self.bridge = Bridge(paths.data / "bridge.key", settings=self.db.settings, emit=self.hub.broadcast,
                              extra_ids=[e.strip() for e in os.environ.get("SUTRA_EXTENSION_IDS", "").split(",")
                                         if e.strip()])
+        # Aurora: 3-tier router, Guider dispatcher, background lane, memories, voice replies, assets.
+        self.memories = Memories(self.db, local_json=self._memory_json,
+                                 local_allowed=lambda: self.governor.local_llm_allowed()[0])
+        self.contacts = Contacts(self.db)
+        self.apps = AppResolver(paths.cache / "app_index.json")
+        self.web_search = WebSearch(secret=self.vault.get, settings=self.db.settings)
+        self.dispatcher = GuiderDispatcher(pool=self.pool, guide=self.guide, settings=self.db.settings,
+                                           emit=self.hub.broadcast, memory=self.memories.relevant)
+        self._voice_ids: set[str] = set()
+        self.lane = BackgroundLane(mcp=self.mcp, web_search=self.web_search, emit=self._aurora_emit)
+        self.router = CommandRouter(resolver=self.apps, contacts=self.contacts, governor=self.governor, llm=self.llm,
+                                    dispatcher=self.dispatcher, emit=self._aurora_emit, tools_for=self.aurora_tools,
+                                    web_search=self.web_search, lane=self.lane)
+        self.voice_out = VoiceOutput(
+            piper=PiperBackend(lambda: asset_manager.piper_path(paths), asset_manager.piper_voices_dir(paths)),
+            scratch=paths.cache, settings=self.db.settings, breath_dir=Path(__file__).resolve().parent / "assets" / "breath",
+            profile=lambda: self.governor.profile().name, emit=self.hub.broadcast)
+        self.assets = AssetManager(paths, self.db.settings, self.governor.profile, self.hub.broadcast)
+        self._assets_task: asyncio.Task | None = None
         self._install_task: asyncio.Task | None = None
         self._installer: bootstrap.Installer | None = None
         self._replay_task: asyncio.Task | None = None
+
+    # --- Aurora / governor helpers ------------------------------------------------
+    def llm_url(self) -> str:
+        """The chosen model URL, else the Qwen3-4B quant that matches the performance profile."""
+        return self.db.get_setting("llm_url") or asset_manager.qwen_url(self.governor.profile().quant)
+
+    def profile_whisper(self) -> str:
+        return self.governor.profile().whisper_model
+
+    def setup_check(self, settings: dict[str, Any]) -> list:
+        return bootstrap.check(self.paths, settings, profile_model=self.profile_whisper(), llm_default=self.llm_url())
+
+    def _worker_rules(self, project_id: str) -> str:
+        parts = [ponytail.worker_rules(self.ponytail_mode(project_id)), self.memories.prompt_block("")]
+        return "\n\n".join(p for p in parts if p)
+
+    async def _memory_json(self, system: str, user: str) -> dict:
+        result, _usage = await self.llm.chat_json(system, user, max_tokens=700)
+        return result
+
+    def aurora_project(self) -> str | None:
+        """The project Aurora tasks work in: the one picked in Settings, else the most recently used one."""
+        chosen = self.db.get_setting("aurora_project")
+        if chosen and self.db.query_one("SELECT id FROM projects WHERE id = ?", (chosen,)):
+            return chosen
+        row = self.db.query_one(
+            "SELECT p.id FROM projects p LEFT JOIN tasks t ON t.project_id = p.id "
+            "GROUP BY p.id ORDER BY MAX(COALESCE(t.created_at, p.created_at)) DESC LIMIT 1")
+        return row["id"] if row else None
+
+    def aurora_tools(self) -> WorkspaceTools | None:
+        pid = self.aurora_project()
+        if not pid:
+            return None
+        try:
+            box = self.sandbox(pid)
+        except Exception:  # noqa: BLE001 - a moved or deleted project folder means no workspace tools
+            return None
+        return WorkspaceTools(box, git=self.git, web_search=self.web_search,
+                              snapshots=lambda: bool(self.db.get_setting("git_snapshots")))
+
+    def mark_voice(self, ident: str | None) -> None:
+        """Remember that a request came in by voice, so its result is spoken back (Voice Reply Mode: Auto)."""
+        if ident:
+            self._voice_ids.add(ident)
+            while len(self._voice_ids) > 64:
+                self._voice_ids.pop()
+
+    async def _aurora_emit(self, event: dict[str, Any]) -> None:
+        await self.hub.broadcast(event)
+        kind = event.get("type")
+        if kind == "aurora.result":
+            ident, report = event.get("session"), event.get("result") or {}
+            outcome = "success" if event.get("state") == "success" else "blocked"
+        elif kind == "lane.report":
+            ident, report = event.get("job"), event.get("report") or {}
+            outcome = "success" if report.get("status") == "done" else "blocked"
+        else:
+            return
+        spoken = str(report.get("spoken_brief") or "").strip()
+        via_voice = ident in self._voice_ids
+        self._voice_ids.discard(ident)
+        if not spoken:
+            return
+        try:
+            await self.voice_out.speak(spoken, via_voice=via_voice, outcome=outcome, reply_id=str(ident or ""))
+        except Exception:  # noqa: BLE001 - a failed voice reply must never break the result card
+            logging.getLogger("engine").exception("Voice reply failed")
 
     # --- Phase 4 helpers -----------------------------------------------------------
     def _models_file(self, key: str) -> Path | None:
@@ -380,13 +489,25 @@ class Engine:
         return self._install_task is not None and not self._install_task.done()
 
     def start_install(self, ids: list[str]) -> None:
-        self._installer = bootstrap.Installer(self.paths, self.db.settings(), self.hub.broadcast)
+        self._installer = bootstrap.Installer(self.paths, self.db.settings(), self.hub.broadcast,
+                                              profile_model=self.profile_whisper(), llm_default=self.llm_url())
 
         async def run() -> None:
             results = await self._installer.run(ids)
             await self.hub.broadcast({"type": "setup.done", "results": results})
 
         self._install_task = asyncio.create_task(run(), name="setup-install")
+
+    # --- Setup Wizard asset downloads (core/asset_manager.py) ----------------------
+    def assets_running(self) -> bool:
+        return self._assets_task is not None and not self._assets_task.done()
+
+    def start_assets(self, ids: list[str] | None) -> None:
+        async def run() -> None:
+            results = await self.assets.install(ids)
+            await self.hub.broadcast({"type": "assets.done", "results": results})
+
+        self._assets_task = asyncio.create_task(run(), name="assets-install")
 
     def cancel_install(self) -> bool:
         if self._installer is None or not self.install_running():
@@ -522,6 +643,16 @@ def create_app(
             if engine._replay_task:
                 engine._replay_task.cancel()
             await engine.jobs.shutdown()
+            for job_id in list(engine.lane.tasks):
+                engine.lane.cancel(job_id)
+            for sid in list(engine.router.tasks):
+                engine.router.cancel(sid)
+            engine.voice_out.cancel()
+            if engine._assets_task:
+                engine.assets.cancel.set()
+                engine._assets_task.cancel()
+            if engine.assets.client is not None:
+                await engine.assets.client.aclose()
             await engine.triggers.stop()
             await engine.bridge.stop()
             await engine.mcp.shutdown()
@@ -534,7 +665,7 @@ def create_app(
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.engine = engine
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                       allow_methods=["GET", "POST", "PUT", "DELETE"],
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                        allow_headers=[auth.TOKEN_HEADER, "Content-Type"], max_age=600)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(auth.ALLOWED_HOSTS))
 
@@ -699,6 +830,7 @@ def create_app(
     hub_routes.register(api, engine)
     ai_routes.register(api, engine)
     desktop_routes.register(api, engine)
+    aurora_routes.register(api, engine)
     app.include_router(api)
 
     # --- websocket ----------------------------------------------------------

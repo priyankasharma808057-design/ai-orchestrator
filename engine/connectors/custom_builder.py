@@ -104,7 +104,65 @@ PRESETS: list[dict[str, Any]] = [
          {"id": "sendMessage", "method": "POST", "path": "/sendMessage", "body": True,
           "summary": "Send a message (body: chat_id, text)"},
      ]},
+    {"name": "github", "label": "GitHub", "kind": "http",
+     "description": "Read your repositories, issues and pull requests, and open issues, with a GitHub token.",
+     "base_url": "https://api.github.com", "auth": {"type": "bearer", "secret": "GITHUB_TOKEN"},
+     "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+     "operations": [
+         {"id": "me", "method": "GET", "path": "/user", "summary": "Check the token"},
+         {"id": "myRepos", "method": "GET", "path": "/user/repos", "summary": "Your repositories",
+          "params": [{"name": "per_page", "in": "query"}, {"name": "sort", "in": "query"}]},
+         {"id": "listIssues", "method": "GET", "path": "/repos/{owner}/{repo}/issues",
+          "summary": "Open issues and pull requests of a repository",
+          "params": [{"name": "owner", "in": "path", "required": True}, {"name": "repo", "in": "path", "required": True},
+                     {"name": "state", "in": "query"}]},
+         {"id": "listPulls", "method": "GET", "path": "/repos/{owner}/{repo}/pulls", "summary": "Pull requests",
+          "params": [{"name": "owner", "in": "path", "required": True}, {"name": "repo", "in": "path", "required": True},
+                     {"name": "state", "in": "query"}]},
+         {"id": "createIssue", "method": "POST", "path": "/repos/{owner}/{repo}/issues", "body": True,
+          "summary": "Open an issue (body: title, body)",
+          "params": [{"name": "owner", "in": "path", "required": True}, {"name": "repo", "in": "path", "required": True}]},
+     ]},
+    {"name": "notion", "label": "Notion", "kind": "http",
+     "description": "Search and read the Notion pages you shared with your own integration, and add pages.",
+     "base_url": "https://api.notion.com/v1", "auth": {"type": "bearer", "secret": "NOTION_TOKEN"},
+     "headers": {"Notion-Version": "2022-06-28"},
+     "operations": [
+         {"id": "search", "method": "POST", "path": "/search", "body": True,
+          "summary": "Search pages and databases (body: query)"},
+         {"id": "getPage", "method": "GET", "path": "/pages/{page_id}", "summary": "Read a page's properties",
+          "params": [{"name": "page_id", "in": "path", "required": True}]},
+         {"id": "getBlocks", "method": "GET", "path": "/blocks/{block_id}/children", "summary": "Read a page's text",
+          "params": [{"name": "block_id", "in": "path", "required": True}]},
+         {"id": "createPage", "method": "POST", "path": "/pages", "body": True,
+          "summary": "Add a page (body: parent, properties, children)"},
+     ]},
 ]
+
+HEADER_NAME = re.compile(r"[A-Za-z0-9-]{1,60}")
+BLOCKED_HEADERS = {"authorization", "cookie", "host", "content-length", "proxy-authorization"}
+
+
+def webhook_connector(name: str, url: str, *, label: str | None = None, method: str = "POST",
+                      secret: str | None = None, secret_header: str | None = None) -> dict[str, Any]:
+    """A one-operation connector for a custom HTTP webhook (Zapier, Make, n8n, Home Assistant...).
+
+    The address is split into base and path; a key, if the hook needs one, stays in the vault
+    and goes out as a bearer token or in the named header.
+    """
+    m = re.match(r"^(https?://[^/\s?#]+)(/[^\s#]*)?$", url.strip())
+    if not m:
+        raise BuilderError("Webhook address must be a full http(s) URL")
+    if "?" in (m.group(2) or ""):
+        raise BuilderError("Put query values in the call, not in the webhook address")
+    auth: dict[str, Any] = {"type": "none"}
+    if secret:
+        auth = {"type": "header", "secret": secret, "param": secret_header} if secret_header else \
+            {"type": "bearer", "secret": secret}
+    return validate_connector({
+        "name": name, "label": label or name, "kind": "http", "base_url": m.group(1), "auth": auth,
+        "operations": [{"id": "send", "method": method.upper(), "path": m.group(2) or "/",
+                        "body": method.upper() != "GET", "summary": "Call the webhook (body: JSON to send)"}]})
 
 
 def preset(name: str) -> dict[str, Any]:
@@ -141,8 +199,17 @@ def validate_connector(data: dict[str, Any]) -> dict[str, Any]:
         cleaned = [_clean_operation(o) for o in ops]
         if len({o["id"] for o in cleaned}) != len(cleaned):
             raise BuilderError("Operation ids must be unique")
+        headers = data.get("headers") or {}
+        if not isinstance(headers, dict) or len(headers) > 10:
+            raise BuilderError("headers must be an object of at most 10 fixed headers")
+        for key, value in headers.items():
+            if not HEADER_NAME.fullmatch(str(key)) or str(key).lower() in BLOCKED_HEADERS or not isinstance(value, str) \
+                    or len(value) > 200 or "\n" in value:
+                raise BuilderError(f"Header {key} can't be set here (keys go in the vault)")
         cfg.update({"base_url": base, "auth": {k: auth.get(k) for k in ("type", "secret", "param") if auth.get(k)},
                     "operations": cleaned})
+        if headers:
+            cfg["headers"] = {str(k): v for k, v in headers.items()}
     elif kind == "script":
         command = str(data.get("command", "")).strip()
         script = str(data.get("script", "")).strip()
@@ -262,7 +329,7 @@ class ConnectorStore:
         params = dict(params or {})
         path = op["path"]
         query: dict[str, str] = {}
-        headers: dict[str, str] = {}
+        headers: dict[str, str] = dict(cfg.get("headers") or {})
         for p in op["params"]:
             value = params.pop(p["name"], None)
             if value is None:

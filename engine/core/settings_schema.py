@@ -173,6 +173,22 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "bridge_enabled": (False, _bool),
     "bridge_port": (47821, _int_range(1024, 65535)),
     "bridge_network_logs": (False, _bool),
+    # Aurora HUD, command router and Guider dispatcher.
+    "hotkey_target": ("aurora", _choice("aurora", "quickbar")),
+    "aurora_project": ("", _slot_id),
+    "wake_word": (False, _bool),
+    "guider_slot": ("", _slot_id),
+    "worker_fast_slot": ("", _slot_id),
+    "worker_deep_slot": ("", _slot_id),
+    "worker_fallback_slot": ("", _slot_id),
+    "search_provider": ("auto", _choice("auto", "tavily", "brave", "duckduckgo")),
+    # Connectors & MCP.
+    "mcp_idle_seconds": (45, _int_range(10, 600)),
+    # Voice Reply Mode (core/voice_output.py).
+    "voice_reply_mode": ("auto", _choice("auto", "always", "chimes")),
+    "voice_hi": ("hi_IN-pratham-medium", _choice("hi_IN-pratham-medium", "hi_IN-rohan-medium",
+                                                  "hi_IN-priyamvada-medium")),
+    "voice_en": ("en_US-ryan-medium", _choice("en_US-ryan-medium")),
 }
 
 

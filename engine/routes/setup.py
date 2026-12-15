@@ -32,7 +32,7 @@ class DiffIn(BaseModel):
 def register(api: APIRouter, engine: "Engine") -> None:
     def state() -> dict:
         settings = engine.db.settings()
-        reqs = bootstrap.check(engine.paths, settings)
+        reqs = engine.setup_check(settings)
         out = bootstrap.summary(reqs)
         hw = hardware.scan()
         out.update({
@@ -55,7 +55,7 @@ def register(api: APIRouter, engine: "Engine") -> None:
         if engine.install_running():
             raise HTTPException(409, "Setup is already running")
         settings = engine.db.settings()
-        reqs = bootstrap.check(engine.paths, settings)
+        reqs = engine.setup_check(settings)
         # Voice input is opt-in: it is only installed when asked for by id.
         wanted = [r.id for r in reqs if r.status in ("missing", "error") and r.id != "voice"]
         if body and body.ids:
