@@ -64,14 +64,14 @@ npm install
 ## 3. Run the tests
 
 ```powershell
-# Engine (pytest): 279 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
+# Engine (pytest): 365 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
 cd engine; ..\.venv\Scripts\python -m pytest -q; cd ..
 
-# UI (Vitest + jsdom): 43 tests
+# UI (Vitest + jsdom): 52 tests
 npm --prefix ui test
 npm run typecheck
 
-# Desktop shell (Rust)
+# Desktop shell (Rust): 11 tests
 cd src-tauri; cargo test; cd ..
 ```
 
@@ -129,7 +129,8 @@ This runs steps 5 and 6 and assembles:
 ```
 dist\Sutra\
   Sutra.exe
-  bin\engine.exe  (+ its DLLs and package folders)
+  sounds\         Aurora HUD chimes (listen, processing, needs_input, success, blocked)
+  bin\engine.exe  (+ its DLLs and package folders, and assets\breath for voice replies)
   bin\llama\      (only with -BundleTools)
   bin\whisper\    (only with -BundleTools)
   bin\mingit\     (only with -BundleTools)
@@ -180,8 +181,11 @@ On first launch the **setup wizard** checks WebView2, the VC++ runtime, Git, lla
 
 | Preset | File | Size | Suggested for |
 |---|---|---|---|
-| Qwen3-4B Q4_K_M (default) | `Qwen3-4B-Q4_K_M.gguf` | 2.4 GB | 8 GB RAM |
-| Qwen3-4B Q5_K_M | `Qwen3-4B-Q5_K_M.gguf` | 2.8 GB | 16 GB RAM |
+| Qwen3-4B Q3_K_M (from unsloth/Qwen3-4B-GGUF) | `Qwen3-4B-Q3_K_M.gguf` | 2.0 GB | Lite profile |
+| Qwen3-4B Q4_K_M (default) | `Qwen3-4B-Q4_K_M.gguf` | 2.4 GB | Balanced, and Performance under 8 GB VRAM |
+| Qwen3-4B Q5_K_M | `Qwen3-4B-Q5_K_M.gguf` | 2.8 GB | Performance with 8 GB+ VRAM |
+
+The **Voice and AI files** step of the wizard picks the right one for your profile (section 16). Turn on **Skip Local LLM (Use Cloud Guider AI Only)** there to leave the model out completely.
 
 Downloads resume after an interruption and are checked against the SHA-256 that Hugging Face publishes.
 
@@ -193,8 +197,8 @@ Three ways to link a model:
 
 How Sutra runs it:
 
-- llama-server is **never started at launch** and never kept loaded while idle. It starts when a job needs the local model and stops 15 to 30 seconds after the last job (**Settings → Local Watchdog AI → Unload after idle**), which frees RAM and VRAM.
-- Threads are capped at half your physical cores; context is 2048 tokens by default (4096 max, used for long OCR structuring); GPU layers are sized to the VRAM that is free at that moment.
+- llama-server is **never started at launch** and never kept loaded while idle. It starts when a job needs the local model and stops after 20 s (Lite), 45 s (Balanced) or 60 s (Performance) without a job, which frees RAM and VRAM.
+- The **Resource Governor** picks the profile from your RAM and dedicated VRAM (**Settings → Performance** can override it): Lite runs Q3_K_M with a 2048 context and a q8_0 KV cache on the CPU; Balanced runs Q4_K_M with 3072; Performance runs Q4/Q5 with 4096, `-ngl 99` and flash attention. Threads are physical cores minus 2, and llama-server runs at below-normal priority. When free RAM drops under 1.5 GB, Sutra skips the local model and sends the request to your cloud Guider.
 - **Mode A** (deep planning and structuring) lets Qwen3 think, then answers. **Mode B** (fast routing and checks) asks for one JSON object with at most a short thought.
 - An optional **local vision model** for offline OCR of handwriting and charts: put a vision GGUF and its `mmproj` file in `models\` and type their file names in **Settings → Documents and OCR**. llama-server is then started with `--mmproj`, only for the pages that need it.
 
@@ -227,9 +231,13 @@ Where to use it:
 
 ---
 
-## 11. Voice input (optional)
+## 11. Voice input and voice replies
 
-The quick bar has a hold-to-talk microphone that transcribes on your PC with whisper.cpp. In **Settings → Quick bar and voice**, press **Install voice**: it downloads `whisper-bin-x64.zip` from the whisper.cpp releases and the model you chose (`tiny` 75 MB, `base` 142 MB, `small` 466 MB) into `models\`. With `-BundleTools` the program part is already in the zip.
+Speech is turned into text on your PC by whisper.cpp, with a Hinglish prompt so mixed Hindi and English comes out right. The voice model follows your profile: `base-q5_1` (57 MB) on Lite, `small-q5_1` (181 MB) otherwise. You can still pick `tiny`, `base` or `small` in **Settings → Quick bar and voice**. With `-BundleTools` the whisper program is already in the zip.
+
+Voice replies use **Piper** (`hi_IN-pratham-medium` for Hindi and Hinglish, `en_US-ryan-medium` for English). The Windows voice (en-IN) is used on Lite and until Piper is downloaded. **Settings → Voice & Controls** sets the mode: **Auto** speaks a short summary only when you asked by voice, **Always speak the brief**, or **Chimes only**. Extra Hindi voices (Rohan, Priyamvada) can be downloaded and removed there.
+
+The earlier rule "Strictly No TTS Voice Output" is replaced by the Aurora specification. Only the one or two sentence summary is ever spoken, and **Chimes only** turns speech off.
 
 ---
 
@@ -237,7 +245,8 @@ The quick bar has a hold-to-talk microphone that transcribes on your PC with whi
 
 | Feature | How to use it | Notes |
 |---|---|---|
-| **Quick bar** | `Alt+Space` anywhere | If another app holds Alt+Space (PowerToys Run does by default), Sutra uses `Ctrl+Alt+Space` and says so. Change it in **Settings → Desktop companions**. Ask, start a task, or read text from a screen region (the crop button) offline. |
+| **Aurora HUD** | `Alt+Space` anywhere | A pill at the top of the screen that listens, then opens apps, messages contacts on WhatsApp, answers mail and calendar questions in the background, or hands real work to your Guider AI. It never takes focus from the app you are typing in. See section 16. |
+| **Quick bar** | Set **Settings → Voice & Controls → Alt+Space opens** to *Quick bar* | If another app holds Alt+Space (PowerToys Run does by default), Sutra uses `Ctrl+Alt+Space` and says so. Change it in **Settings → Desktop companions**. Ask, start a task, or read text from a screen region (the crop button) offline. |
 | **Floating companion (HUD)** | On by default, bottom-right | Shows Planning, Coding, Inspecting and Awaiting approval, worker badges and inline Allow/Deny. Switch between *Animated* and *Minimal pill*, or turn on *click-through*. Double-click opens Sutra. |
 | **Tray** | The Sutra icon by the clock | Left-click for API health, active workers and the two-press **Panic stop**. Right-click for the menu. Closing the main window quits Sutra. |
 | **Explorer menu** | Off by default. Turn on in **Settings → Desktop companions** | Adds **Open in Sutra** to folders and folder backgrounds, and **Convert to Searchable PDF with Sutra** to PDF, PNG, JPG, TIFF and BMP files. It writes only under `HKEY_CURRENT_USER\Software\Classes` (no admin needed) and turning it off removes exactly those keys. On Windows 11 the entries are under **Show more options** (Shift+F10). |
@@ -278,8 +287,39 @@ The window title is **Sutra**, the tray tooltip is **Sutra — Local AI Orchestr
 
 ---
 
+## 16. Aurora HUD, connectors and voice files
+
+**First run.** The setup wizard now has a **Voice and AI files** step. It lists whisper, the voice model, Piper and its two default voices, and Qwen3-4B for your profile, with the total download size. Downloads resume after an interruption and are checked against SHA-256. Piper's Windows build comes from the archived `rhasspy/piper` releases, the last that ship `piper_windows_amd64.zip`.
+
+**Using the HUD.**
+
+1. Press `Alt+Space` and speak, for example "WhatsApp kholo", "lofi YouTube pe chalao", "aaj ke emails dikhao" or "Rahul ko WhatsApp pe message bhejo".
+2. If a name fits several contacts, numbered chips appear: say "2 number wala" or tap one.
+3. Sutra opens the chat and listens for 2.5 seconds. If you say nothing, a light-red banner asks you to type or speak the message.
+4. The message is pasted into WhatsApp and a 2-second Send/Cancel pill counts down. Say "bhej do" at the end to send at once.
+5. When longer work finishes, a summary card shows 2 to 3 points. **Details** opens the drawer with emails, file changes (with **Revert**), sources and raw results. Esc closes it.
+
+Add contacts in **Settings → Contacts** (by hand or from a `.vcf` export).
+
+**Google (Gmail, Calendar, Drive).** Sutra has no Google client of its own, so you create one:
+
+1. In Google Cloud Console, create a project and enable the Gmail, Calendar, Drive and People APIs.
+2. Set up the OAuth consent screen (External, add yourself as a test user).
+3. Create an OAuth client ID of type **Desktop app**.
+4. Paste the client ID and secret in **Settings → Connectors & MCP**, then press **Connect** for each service. Your browser opens Google's sign-in, and the token is kept in Windows Credential Manager.
+
+**MCP servers.** Paste a `{"mcpServers": {...}}` block (the Claude Desktop format) in **Settings → Connectors & MCP**. Keys in `env` go to Credential Manager. Each server waits for your approval in the MCP Hub, starts only when a request needs it and stops after 45 seconds idle. Press **Discover** once to cache its tools. Reading tools run on their own; anything that writes waits for Send on the HUD.
+
+**Secrets.** API keys and tokens are kept in Windows Credential Manager as `Sutra/<name>` (Control Panel → Credential Manager → Windows Credentials). A `vault.enc` from an older build is moved there on first start.
+
+**Not built yet.** The "Hey Sutra" wake word has a setting, but no trained model for that phrase exists, so it stays off. Echo from other apps' audio is not cancelled: the microphone uses WebView2's own echo cancellation, and a new `Alt+Space` stops Sutra's own reply.
+
+---
+
 ## What was verified on Linux, and what needs your Windows PC
 
 Built and tested in a Linux VM: all engine tests (pytest), all UI tests (Vitest), the TypeScript build, the Vite production build, `cargo test`, and `cargo check` for both Linux and `x86_64-pc-windows-msvc` (so the Windows-only Rust code compiles). The engine was also compiled with Nuitka on Linux to check that the build options work.
 
-Only a Windows PC can confirm: the tray, transparent click-through overlays, the global shortcut, screen-region capture (GDI), the Explorer menu (registry), Windows OCR (WinRT), the DPAPI vault, whisper.cpp voice input, the Nuitka MSVC build of `engine.exe`, and the extension in a real browser.
+On Linux, the Nuitka-compiled engine needed RapidOCR's and ONNX Runtime's `*.libs` folders copied next to `engine` by hand (a patchelf quirk). Windows builds do not have this problem.
+
+Only a Windows PC can confirm: the Aurora HUD window (no-activate, transparency, resizing), its chimes and voice replies (PlaySound, WASAPI ducking, barge-in), pasting into WhatsApp (SendInput), Credential Manager, Windows voices (WinRT), the VRAM reading from the registry, Piper and whisper.cpp on Windows, Google sign-in in a real browser, the tray, transparent click-through overlays, the global shortcut, screen-region capture (GDI), the Explorer menu (registry), Windows OCR (WinRT), the DPAPI vault, whisper.cpp voice input, the Nuitka MSVC build of `engine.exe`, and the extension in a real browser.

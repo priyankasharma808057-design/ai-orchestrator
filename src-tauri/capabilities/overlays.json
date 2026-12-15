@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlays",
-  "description": "Floating companion, quick bar, tray panel and capture overlay: hide themselves, pass clicks through, and be dragged",
-  "windows": ["hud", "quickbar", "tray", "capture"],
+  "description": "Floating companion, Aurora HUD, quick bar, tray panel and capture overlay: hide themselves, pass clicks through, and be dragged",
+  "windows": ["hud", "quickbar", "tray", "capture", "aurora"],
   "permissions": [
     "core:default",
     "core:window:allow-hide",

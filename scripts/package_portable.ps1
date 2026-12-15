@@ -60,6 +60,8 @@ Step "Staging $Stage"
 if (Test-Path $Stage) { Remove-Item -Recurse -Force -LiteralPath $Stage }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage "bin") | Out-Null
 Copy-Item $SutraExe $Stage
+# The Aurora HUD's chimes are Tauri resources; a portable Sutra.exe looks for them next to itself.
+Copy-Item -Recurse -Force (Join-Path $Repo "src-tauri\sounds") (Join-Path $Stage "sounds")
 Get-ChildItem -LiteralPath (Join-Path $Repo "bin") -Force |
     Where-Object { $_.Name -notin @("llama", "whisper", "mingit") } |
     ForEach-Object { Copy-Item -Recurse -Force -LiteralPath $_.FullName -Destination (Join-Path $Stage "bin") }
