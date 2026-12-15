@@ -29,7 +29,14 @@ VOICE_MODELS = {
     "tiny": {"file": "ggml-tiny.bin", "size_mb": 75, "label": "Tiny (75 MB, fastest)"},
     "base": {"file": "ggml-base.bin", "size_mb": 142, "label": "Base (142 MB, good default)"},
     "small": {"file": "ggml-small.bin", "size_mb": 466, "label": "Small (466 MB, most accurate)"},
+    # Quantized models picked by the Resource Governor: about 2.5x smaller, nearly the same accuracy.
+    "base-q5_1": {"file": "ggml-base-q5_1.bin", "size_mb": 57, "label": "Base Q5_1 (57 MB, Lite profile)"},
+    "small-q5_1": {"file": "ggml-small-q5_1.bin", "size_mb": 181, "label": "Small Q5_1 (181 MB, Balanced and up)"},
 }
+# Primes whisper for code-switched speech, so "kal ka meeting cancel karo" stays in Latin
+# script instead of being forced into Devanagari or translated.
+HINGLISH_PROMPT = ("Namaste. Aaj ka schedule kya hai? Rahul ko WhatsApp pe message bhej do. "
+                   "Mail check karo, meeting kal 3 baje hai. Open Chrome and play the song.")
 MAX_WAV_BYTES = 4 * 1024 * 1024           # about two minutes of 16 kHz mono speech
 MAX_SECONDS = 120
 
@@ -86,17 +93,24 @@ def clean_transcript(stdout: str) -> str:
 
 class Voice:
     def __init__(self, *, binary: Callable[[], Path | None], models_dir: Path, scratch: Path,
-                 settings: Callable[[], dict[str, Any]], threads: int | None = None):
+                 settings: Callable[[], dict[str, Any]], threads: int | None = None,
+                 profile_model: Callable[[], str] | None = None):
         self.binary = binary
         self.models_dir = models_dir
         self.scratch = scratch
         self._settings = settings
+        self.profile_model = profile_model
         self.threads = threads or max(1, min(8, (os.cpu_count() or 4) - 1))
         self._lock = asyncio.Lock()
 
+    def model_name(self) -> str:
+        name = self._settings().get("voice_model") or "auto"
+        if name == "auto":
+            name = self.profile_model() if self.profile_model else "base"
+        return name if name in VOICE_MODELS else "base"
+
     def model(self) -> Path:
-        name = self._settings().get("voice_model") or "base"
-        return self.models_dir / VOICE_MODELS.get(name, VOICE_MODELS["base"])["file"]
+        return self.models_dir / VOICE_MODELS[self.model_name()]["file"]
 
     def status(self) -> dict[str, Any]:
         binary, model = self.binary(), self.model()
@@ -125,6 +139,8 @@ class Voice:
                 fh.write(wav)
             args = [state["binary"], "-m", str(self.model()), "-f", str(path), "-l", lang,
                     "-t", str(self.threads), "-nt", "-np"]
+            if lang in ("auto", "hi"):
+                args += ["--prompt", HINGLISH_PROMPT]
             started = time.monotonic()
             async with self._lock:   # one transcription at a time keeps RAM use small
                 proc = await asyncio.create_subprocess_exec(

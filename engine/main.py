@@ -9,6 +9,7 @@ On a fatal startup problem it prints  SUTRA_FATAL {"code": ..., "message": ...} 
 # nuitka-project: --standalone
 # nuitka-project: --output-filename=engine
 # nuitka-project: --include-data-files={MAIN_DIRECTORY}/db/schema.sql=db/schema.sql
+# nuitka-project: --include-data-dir={MAIN_DIRECTORY}/assets=assets
 # nuitka-project: --include-package=core
 # nuitka-project: --include-package=routes
 # nuitka-project: --include-package=connectors
