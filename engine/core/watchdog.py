@@ -115,8 +115,9 @@ class Redactor:
     """Masks secrets and PII (API keys, passwords, Aadhaar, PAN, bank accounts, cards, emails)
     as [REDACTED_SECRET_n] before any cloud call, and puts the originals back locally afterwards."""
 
-    def __init__(self, *, redact_pii: bool = True):
+    def __init__(self, *, redact_pii: bool = True, placeholder: str = "[REDACTED_SECRET_{n}]"):
         self.redact_pii = redact_pii
+        self.placeholder = placeholder   # the Guider dispatcher uses "{{{{SECRET_{n}}}}}" -> {{SECRET_1}}
 
     def redact(self, text: str) -> Redaction:
         result = Redaction(text=text)
@@ -127,7 +128,7 @@ class Redactor:
             if value in seen:
                 return seen[value]
             counter[0] += 1
-            ph = f"[REDACTED_SECRET_{counter[0]}]"
+            ph = self.placeholder.format(n=counter[0])
             seen[value] = ph
             result.mapping[ph] = value
             result.kinds[kind] = result.kinds.get(kind, 0) + 1
@@ -141,7 +142,7 @@ class Redactor:
                         return m.group(0)
                     if kind == "aadhaar" and not _verhoeff(value):
                         return m.group(0)
-                    if value.startswith("[REDACTED_"):
+                    if value.startswith("[REDACTED_") or value.startswith("{{SECRET_"):
                         return m.group(0)
                     ph = placeholder(value, kind, bucket)
                     whole = m.group(0)
