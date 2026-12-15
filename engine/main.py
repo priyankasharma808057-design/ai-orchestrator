@@ -19,6 +19,7 @@ On a fatal startup problem it prints  SUTRA_FATAL {"code": ..., "message": ...} 
 # nuitka-project: --include-package=websockets
 # nuitka-project: --include-package-data=rapidocr_onnxruntime
 # nuitka-project: --nofollow-import-to=pytest,_pytest,tests,torch,tensorflow,easyocr,paddle,paddleocr
+# nuitka-project: --user-plugin={MAIN_DIRECTORY}/../scripts/nuitka_sutra_plugin.py
 # nuitka-project: --assume-yes-for-downloads
 # nuitka-project-if: {OS} == "Windows":
 #    nuitka-project: --include-package=winrt
