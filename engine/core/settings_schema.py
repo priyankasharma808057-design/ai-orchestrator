@@ -167,7 +167,7 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "ocr_vlm_mmproj": ("", _model_file),
     "mcp_tools_per_step": (3, _int_range(0, 5)),
     # Phase 5: desktop companions, voice and the browser bridge.
-    "voice_model": ("base", _choice("tiny", "base", "small")),
+    "voice_model": ("auto", _choice("auto", "tiny", "base", "small", "base-q5_1", "small-q5_1")),
     "voice_language": ("auto", _language),
     "quick_slot": ("", _quick_slot),
     "bridge_enabled": (False, _bool),

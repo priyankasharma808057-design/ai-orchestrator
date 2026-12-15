@@ -202,7 +202,18 @@ def model_file(paths: Paths, url: str) -> Path:
 # Checks
 # ---------------------------------------------------------------------------
 
-def check(paths: Paths, settings: dict[str, Any]) -> list[Requirement]:
+def whisper_choice(settings: dict[str, Any], profile_model: str | None = None) -> str:
+    """The whisper model to use: the Settings pick, or the Resource Governor's when it is auto."""
+    from core import voice
+
+    name = settings.get("voice_model") or "auto"
+    if name == "auto":
+        name = profile_model or "base-q5_1"
+    return name if name in voice.VOICE_MODELS else "base"
+
+
+def check(paths: Paths, settings: dict[str, Any], profile_model: str | None = None,
+          llm_default: str | None = None) -> list[Requirement]:
     reqs: list[Requirement] = []
     if IS_WINDOWS:
         wv = webview2_version()
@@ -232,16 +243,18 @@ def check(paths: Paths, settings: dict[str, Any]) -> list[Requirement]:
     from core import voice
 
     whisper = whisper_path(paths)
-    vmodel = paths.models / "whisper" / voice.VOICE_MODELS.get(settings.get("voice_model") or "base",
-                                                               voice.VOICE_MODELS["base"])["file"]
+    vmodel = paths.models / "whisper" / voice.VOICE_MODELS[whisper_choice(settings, profile_model)]["file"]
     voice_ok = whisper is not None and vmodel.is_file()
     reqs.append(Requirement("voice", "Voice input (whisper.cpp)", "ok" if voice_ok else "missing",
                             f"{vmodel.name}, offline" if voice_ok
                             else "Optional: push-to-talk in the quick bar, transcribed on this PC", required=False))
 
-    url = settings.get("llm_url") or DEFAULT_LLM_URL
+    url = settings.get("llm_url") or llm_default or DEFAULT_LLM_URL
     gguf = model_file(paths, url)
-    if gguf.is_file():
+    if settings.get("skip_local_llm"):
+        reqs.append(Requirement("model", "Local Watchdog model", "not_needed",
+                                "Skipped: Sutra uses the cloud Guider AI only", required=False))
+    elif gguf.is_file():
         reqs.append(Requirement("model", "Local Watchdog model", "ok",
                                 f"{gguf.name} ({gguf.stat().st_size // (1024 * 1024)} MB)"))
     else:
@@ -330,7 +343,10 @@ async def _run_elevated_installer(exe: Path, args: list[str]) -> int:
 
 class Installer:
     def __init__(self, paths: Paths, settings: dict[str, Any], emit: Emit,
-                 client: httpx.AsyncClient | None = None):
+                 client: httpx.AsyncClient | None = None, profile_model: str | None = None,
+                 llm_default: str | None = None):
+        self.profile_model = profile_model
+        self.llm_default = llm_default
         self.paths = paths
         self.settings = settings
         self.emit = emit
@@ -408,7 +424,7 @@ class Installer:
             raise SetupError(f"Creating the venv failed: {out.decode(errors='replace')[-400:]}")
 
     async def install_model(self) -> None:
-        url = self.settings.get("llm_url") or DEFAULT_LLM_URL
+        url = self.settings.get("llm_url") or self.llm_default or DEFAULT_LLM_URL
         sha = (self.settings.get("llm_sha256") or "").strip() or await huggingface_sha256(self._http(), url)
         dest = model_file(self.paths, url)
         await self._download("model", url, dest, sha=sha)
@@ -435,9 +451,9 @@ class Installer:
             archive.unlink(missing_ok=True)
         elif not IS_WINDOWS and not whisper_path(self.paths):
             raise SetupError("On Linux or macOS, build whisper.cpp and copy whisper-cli into data/bin/whisper")
-        choice = self.settings.get("voice_model") or "base"
+        choice = whisper_choice(self.settings, self.profile_model)
         url = voice.model_url(choice)
-        dest = self.paths.models / "whisper" / voice.VOICE_MODELS.get(choice, voice.VOICE_MODELS["base"])["file"]
+        dest = self.paths.models / "whisper" / voice.VOICE_MODELS[choice]["file"]
         if not dest.is_file():
             dest.parent.mkdir(parents=True, exist_ok=True)
             sha = await huggingface_sha256(self._http(), url)
