@@ -63,6 +63,7 @@ fn overlay_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str) -> Webvi
         .skip_taskbar(true)
         .resizable(false)
         .visible(false)
+        .additional_browser_args(crate::resource_governor::WEBVIEW_ARGS)
 }
 
 /// Creates the hidden overlay windows once at startup, so showing them later is instant.

@@ -32,6 +32,19 @@ def _int_range(lo: int, hi: int) -> Callable[[Any], int]:
     return check
 
 
+def _zero_or(lo: int, hi: int) -> Callable[[Any], int]:
+    inner = _int_range(lo, hi)
+
+    def check(v: Any) -> int:
+        if v == 0 and not isinstance(v, bool):
+            return 0
+        try:
+            return inner(v)
+        except SettingError as exc:
+            raise SettingError(f"must be 0 (automatic) or between {lo} and {hi}") from exc
+    return check
+
+
 def _float_range(lo: float, hi: float) -> Callable[[Any], float]:
     def check(v: Any) -> float:
         if isinstance(v, bool) or not isinstance(v, (int, float)):
@@ -122,8 +135,10 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "llm_url": (DEFAULT_LLM_URL, _url),
     "llm_sha256": ("", _sha),
     "llama_variant": ("", _choice("", "cpu", "vulkan")),
-    "llm_ctx_size": (2048, _int_range(512, 4096)),
-    "llm_cooldown_seconds": (20, _int_range(15, 30)),
+    "llm_ctx_size": (0, _zero_or(512, 4096)),            # 0 = the hardware profile's size
+    "llm_cooldown_seconds": (0, _zero_or(15, 60)),       # 0 = the hardware profile's 20/45/60 s
+    "performance_profile": ("auto", _choice("auto", "lite", "balanced", "performance")),
+    "skip_local_llm": (False, _bool),
     "llm_gpu_layers": ("auto", _gpu_layers),
     "maker_checker": (False, _bool),
     "command_timeout": (600, _int_range(10, 3600)),

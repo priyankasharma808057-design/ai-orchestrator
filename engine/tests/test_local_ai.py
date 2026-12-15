@@ -127,7 +127,7 @@ def test_launch_plan_caps(tmp_path):
     gguf.write_minimal(model, block_count=28, padding=4096)
     hw = hardware.Hardware(physical_cores=8, logical_cores=16, total_ram_mb=16000, available_ram_mb=8000, gpus=())
     plan = plan_launch(model, 5555, hw, {"llm_ctx_size": 99999})
-    assert plan.threads == 4                      # <= 50% of physical cores
+    assert plan.threads == 6                      # physical cores - 2
     assert plan.ctx_size == 4096                  # hard max
     assert plan.gpu_layers == 0                   # no GPU
     assert "--no-mmap" not in plan.args and "--mlock" not in plan.args

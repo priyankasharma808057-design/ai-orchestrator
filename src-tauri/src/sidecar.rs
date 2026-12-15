@@ -26,7 +26,7 @@ pub struct Sidecar {
 }
 
 impl Sidecar {
-    pub fn spawn(app_dir: &Path, data_dir: &Path, token: &str) -> Result<(Self, u16), String> {
+    pub fn spawn(app_dir: &Path, data_dir: &Path, token: &str, hw_profile: &str) -> Result<(Self, u16), String> {
         let (program, args) = engine_command(app_dir, data_dir)?;
         let mut cmd = Command::new(&program);
         cmd.args(&args)
@@ -34,6 +34,7 @@ impl Sidecar {
             .env("SUTRA_APP_DIR", app_dir)
             .env("SUTRA_DATA_DIR", data_dir)
             .env("SUTRA_TOKEN", token)
+            .env("SUTRA_HW_PROFILE", hw_profile)
             .env("SUTRA_PARENT_WATCH", "stdin")
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONIOENCODING", "utf-8")

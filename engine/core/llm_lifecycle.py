@@ -7,9 +7,11 @@ The model is never started at boot and never left loaded while idle:
   (15-30 s) runs and then terminates the server, freeing RAM and VRAM. A new
   `acquire()` during the cooldown cancels the timer and reuses the warm server.
 
-Hard caps (spec §5): --threads <= 50% of physical cores, --ctx-size 2048 by default
-(4096 max), memory-mapped weights (llama.cpp's default, so --no-mmap is never
-passed), and --n-gpu-layers sized to the VRAM that is free right now.
+Hard caps come from the Resource Governor's profile (core/governor.py): --threads
+max(1, physical cores - 2), --ctx-size 2048/3072/4096 (4096 max), a q8_0 KV cache on
+Lite, memory-mapped weights (llama.cpp's default, so --no-mmap is never passed),
+--n-gpu-layers sized to the VRAM that is free right now (or 99 on Performance), and
+BELOW_NORMAL process priority so the desktop always stays responsive.
 
 On Windows the engine already runs inside the shell's Job Object, and children
 join that job automatically, so llama-server dies with the app even on a crash.
@@ -38,7 +40,8 @@ log = logging.getLogger("engine.llm")
 DEFAULT_CTX = 2048
 MAX_CTX = 4096
 DEFAULT_COOLDOWN = 20.0
-MIN_COOLDOWN, MAX_COOLDOWN = 15.0, 30.0
+MIN_COOLDOWN, MAX_COOLDOWN = 15.0, 60.0
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 READY_TIMEOUT = 180.0
 VRAM_RESERVE_MB = 600  # headroom for the KV cache, compute buffers and the desktop itself
 
@@ -73,10 +76,11 @@ def compute_gpu_layers(*, free_vram_mb: int, model_mb: int, block_count: int | N
 
 
 def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[str, Any],
-                extra_args: list[str] | None = None) -> LaunchPlan:
-    ctx = int(settings.get("llm_ctx_size") or DEFAULT_CTX)
+                extra_args: list[str] | None = None, profile: Any = None) -> LaunchPlan:
+    """`profile` is a core.governor.Profile; settings that are set (non-zero) win over it."""
+    ctx = int(settings.get("llm_ctx_size") or (profile.ctx_size if profile else DEFAULT_CTX))
     ctx = max(512, min(ctx, MAX_CTX))
-    threads = hardware.thread_cap(hw)
+    threads = profile.threads if profile else hardware.thread_cap(hw)
     try:
         info = gguf.read_info(model)
         block_count = info.block_count
@@ -85,6 +89,8 @@ def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[st
     override = settings.get("llm_gpu_layers")
     if isinstance(override, int) and override >= 0:
         gpu_layers = override
+    elif profile is not None and profile.gpu_layers is not None:
+        gpu_layers = profile.gpu_layers
     else:
         gpu_layers = compute_gpu_layers(free_vram_mb=hw.free_vram_mb, model_mb=model.stat().st_size // (1024 * 1024),
                                         block_count=block_count, ctx_size=ctx)
@@ -97,12 +103,22 @@ def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[st
         "--ctx-size", str(ctx),
         "--n-gpu-layers", str(gpu_layers),
         "--parallel", "1",
+        *(["--flash-attn", profile.flash_attn] if profile else []),
+        *(["--cache-type-k", profile.cache_type, "--cache-type-v", profile.cache_type]
+          if profile and profile.cache_type else []),
         # Keep Qwen3's <think> block in the reply text; split_think() separates it.
         "--reasoning-format", "none",
         *(extra_args or []),
         "--jinja",  # use the model's own chat template (Qwen3 needs it); flag last, it takes no value
     ]
     return LaunchPlan(args=args, threads=threads, ctx_size=ctx, gpu_layers=gpu_layers, model=model.name)
+
+
+def _lower_priority() -> None:  # pragma: no cover - runs in the child process
+    try:
+        os.nice(5)
+    except OSError:
+        pass
 
 
 def _free_port() -> int:
@@ -124,6 +140,7 @@ class LlmLifecycle:
         hw_scan: Callable[[], hardware.Hardware] = hardware.scan,
         extra_args: Callable[[], list[str]] | None = None,   # e.g. --mmproj for a local vision model
         label: str = "Watchdog model",
+        profile: Callable[[], Any] | None = None,            # core.governor.Governor.profile
     ):
         self._server_path = server_path
         self._model_path = model_path
@@ -134,6 +151,7 @@ class LlmLifecycle:
         self._hw_scan = hw_scan
         self._extra_args = extra_args or (lambda: [])
         self.label = label
+        self._profile = profile
         self._lock = asyncio.Lock()
         self._refs = 0
         self._proc: asyncio.subprocess.Process | None = None
@@ -179,7 +197,9 @@ class LlmLifecycle:
         try:
             value = float(value)
         except (TypeError, ValueError):
-            value = DEFAULT_COOLDOWN
+            value = 0.0
+        if not value:   # 0 = follow the hardware profile (20 / 45 / 60 s)
+            value = float(self._profile().unload_seconds) if self._profile else DEFAULT_COOLDOWN
         return max(MIN_COOLDOWN, min(value, MAX_COOLDOWN))
 
     async def _publish(self, state: str) -> None:
@@ -231,12 +251,16 @@ class LlmLifecycle:
         if not model or not model.is_file():
             raise LlmUnavailable(f"The {self.label} is missing. Open Setup to download it.")
         port = _free_port()
-        plan = plan_launch(model, port, self._hw_scan(), self._settings(), self._extra_args())
+        hw = self._hw_scan()
+        profile = self._profile() if self._profile else None
+        plan = plan_launch(model, port, hw, self._settings(), self._extra_args(), profile)
         self._log_dir.mkdir(parents=True, exist_ok=True)
         self._log_file = open(self._log_dir / "llama-server.log", "ab")
         kwargs: dict[str, Any] = {}
         if os.name == "nt":
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0) | BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            kwargs["preexec_fn"] = _lower_priority
         log.info("starting llama-server: threads=%s ctx=%s gpu_layers=%s", plan.threads, plan.ctx_size, plan.gpu_layers)
         self._proc = await asyncio.create_subprocess_exec(
             *self._prefix, str(server), *plan.args,

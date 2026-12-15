@@ -5,6 +5,7 @@ mod capture;
 mod desktop;
 mod explorer;
 mod paths;
+mod resource_governor;
 mod sidecar;
 
 use std::sync::Mutex;
@@ -27,6 +28,12 @@ enum EngineInfo {
 struct AppState {
     engine: Mutex<EngineInfo>,
     sidecar: Mutex<Option<Sidecar>>,
+    hardware: resource_governor::HwProfile,
+}
+
+#[tauri::command]
+fn hw_profile(state: tauri::State<'_, AppState>) -> resource_governor::HwProfile {
+    state.hardware.clone()
 }
 
 #[tauri::command]
@@ -44,7 +51,8 @@ fn start_engine(app: &AppHandle) -> EngineInfo {
     let launch = || -> Result<EngineInfo, String> {
         let dirs = paths::resolve()?;
         let token = session_token()?;
-        let (child, port) = Sidecar::spawn(&dirs.app_dir, &dirs.data_dir, &token)?;
+        let hw = resource_governor::to_env(&app.state::<AppState>().hardware);
+        let (child, port) = Sidecar::spawn(&dirs.app_dir, &dirs.data_dir, &token, &hw)?;
         *app.state::<AppState>().sidecar.lock().expect("sidecar state poisoned") = Some(child);
         Ok(EngineInfo::Ready {
             port,
@@ -65,10 +73,15 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .manage(AppState { engine: Mutex::new(EngineInfo::Starting), sidecar: Mutex::new(None) })
+        .manage(AppState {
+            engine: Mutex::new(EngineInfo::Starting),
+            sidecar: Mutex::new(None),
+            hardware: resource_governor::detect(),
+        })
         .manage(DesktopState::default())
         .invoke_handler(tauri::generate_handler![
             engine_info,
+            hw_profile,
             desktop::desktop_show_main,
             desktop::desktop_show_quickbar,
             desktop::desktop_set_hud_visible,
@@ -103,8 +116,13 @@ fn main() {
         .on_window_event(|window, event| {
             // The overlays are hidden, never closed, so closing the main window must end the app.
             if window.label() == "main" {
-                if let WindowEvent::CloseRequested { .. } = event {
-                    window.app_handle().exit(0);
+                match event {
+                    WindowEvent::CloseRequested { .. } => window.app_handle().exit(0),
+                    // Minimized: give the shell's idle pages back to Windows.
+                    WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                        resource_governor::trim_working_set()
+                    }
+                    _ => {}
                 }
             }
         })

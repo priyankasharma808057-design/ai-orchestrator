@@ -20,7 +20,8 @@
         "minWidth": 1100,
         "minHeight": 680,
         "center": true,
-        "backgroundColor": "#0B0D11"
+        "backgroundColor": "#0B0D11",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --renderer-process-limit=1"
       }
     ],
     "security": {

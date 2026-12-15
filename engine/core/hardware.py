@@ -81,6 +81,6 @@ def scan() -> Hardware:
     )
 
 
-def thread_cap(hw: Hardware, fraction: float = 0.5) -> int:
-    """At most half of the physical cores (spec: --threads <= 50%), never below 1."""
-    return max(1, int(hw.physical_cores * max(0.1, min(fraction, 0.5))))
+def thread_cap(hw: Hardware) -> int:
+    """Leave two physical cores to the desktop: max(1, physical - 2) (Resource Governor rule)."""
+    return max(1, int(hw.physical_cores) - 2)
