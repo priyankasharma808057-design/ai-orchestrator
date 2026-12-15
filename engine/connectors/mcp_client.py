@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import time
+import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -39,6 +40,9 @@ MAX_OUTPUT = 12_000
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 DOCKER_NODE_IMAGE = "node:22-alpine"
+HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,60}$")
+NAME_SECRET = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+BELOW_NORMAL_PRIORITY_CLASS = 0x4000
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mcp_servers (
@@ -55,6 +59,7 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
     enabled INTEGER NOT NULL DEFAULT 1,
     approved INTEGER NOT NULL DEFAULT 0, -- the user allowed this exact command once
     tools_json TEXT NOT NULL DEFAULT '[]',
+    headers_json TEXT NOT NULL DEFAULT '{}', -- header name -> vault secret name (http, sse)
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 """
@@ -102,6 +107,7 @@ class ServerConfig:
     enabled: bool = True
     approved: bool = False
     tools: list[dict[str, Any]] = field(default_factory=list)
+    headers: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> "ServerConfig":
@@ -109,12 +115,14 @@ class ServerConfig:
                    args=json.loads(row["args_json"] or "[]"), env=json.loads(row["env_json"] or "{}"),
                    url=row["url"], header_secret=row["header_secret"], docker=bool(row["docker"]),
                    docker_image=row["docker_image"], enabled=bool(row["enabled"]), approved=bool(row["approved"]),
-                   tools=json.loads(row["tools_json"] or "[]"))
+                   tools=json.loads(row["tools_json"] or "[]"),
+                   headers=json.loads(row.get("headers_json") or "{}"))
 
     def public(self) -> dict[str, Any]:
         return {"name": self.name, "label": self.label, "transport": self.transport, "command": self.command,
                 "args": self.args, "env": self.env, "url": self.url, "header_secret": self.header_secret,
                 "docker": self.docker, "docker_image": self.docker_image, "enabled": self.enabled,
+                "headers": self.headers,
                 "approved": self.approved, "tools": [{"name": t["name"], "description": t.get("description", "")[:300],
                                                       "tier": tool_tier(t)} for t in self.tools]}
 
@@ -139,8 +147,8 @@ def validate_config(data: dict[str, Any]) -> ServerConfig:
     if not NAME.match(name):
         raise McpError("Name must be 1-40 lowercase letters, digits, - or _")
     transport = data.get("transport", "stdio")
-    if transport not in ("stdio", "http"):
-        raise McpError("transport must be stdio or http")
+    if transport not in ("stdio", "http", "sse"):
+        raise McpError("transport must be stdio, http (Streamable HTTP) or sse")
     cfg = ServerConfig(name=name, label=str(data.get("label") or name)[:60], transport=transport)
     if transport == "stdio":
         cfg.command = str(data.get("command", "")).strip()
@@ -161,6 +169,11 @@ def validate_config(data: dict[str, Any]) -> ServerConfig:
             raise McpError("An http server needs an http(s) URL")
         cfg.url = url
         cfg.header_secret = str(data.get("header_secret") or "").strip() or None
+        headers = data.get("headers") or {}
+        if not isinstance(headers, dict) or len(headers) > 10 or not all(
+                HEADER_NAME.match(k) and isinstance(v, str) and NAME_SECRET.match(v) for k, v in headers.items()):
+            raise McpError("headers map an HTTP header name to the name of a stored secret")
+        cfg.headers = dict(headers)
     env = data.get("env") or {}
     if not isinstance(env, dict) or not all(ENV_NAME.match(k) and isinstance(v, str) and v for k, v in env.items()):
         raise McpError("env maps UPPER_CASE variables to vault secret names")
@@ -185,7 +198,10 @@ class StdioSession:
         kwargs: dict[str, Any] = {}
         if os.name == "nt":
             import subprocess
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            # No console window, and below-normal priority so a busy server never slows the desktop.
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0) | BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            kwargs["preexec_fn"] = _lower_priority
         exe = shutil.which(self.argv[0]) or self.argv[0]
         try:
             self.proc = await asyncio.create_subprocess_exec(
@@ -337,6 +353,113 @@ class HttpSession:
         await self.client.aclose()
 
 
+def _lower_priority() -> None:  # pragma: no cover - runs in the child process
+    try:
+        os.nice(5)
+    except OSError:
+        pass
+
+
+class SseSession:
+    """The older HTTP+SSE transport: a GET event stream announces a POST endpoint; replies arrive on the stream."""
+
+    def __init__(self, url: str, headers: dict[str, str], client_factory: Callable[[], httpx.AsyncClient]):
+        self.url, self.headers = url, headers
+        self.client = client_factory()
+        self.endpoint: str | None = None
+        self._pending: dict[int, asyncio.Future] = {}
+        self._ready: asyncio.Future | None = None
+        self._task: asyncio.Task | None = None
+        self._next = 0
+
+    async def open(self) -> None:
+        self._ready = asyncio.get_running_loop().create_future()
+        self._task = asyncio.create_task(self._listen())
+        try:
+            await asyncio.wait_for(asyncio.shield(self._ready), START_TIMEOUT)
+        except asyncio.TimeoutError as exc:
+            await self.close()
+            raise McpError(f"{self.url} did not announce its message endpoint") from exc
+
+    async def _listen(self) -> None:
+        try:
+            async with self.client.stream("GET", self.url, headers={"Accept": "text/event-stream", **self.headers},
+                                          timeout=httpx.Timeout(15.0, read=None)) as resp:
+                if resp.status_code in (401, 403):
+                    raise McpError("The server refused the token. Check the secret in the vault.")
+                if resp.status_code >= 400:
+                    raise McpError(f"HTTP {resp.status_code} from the MCP server")
+                event, data = "message", []
+                async for line in resp.aiter_lines():
+                    if line.startswith("event:"):
+                        event = line[6:].strip()
+                    elif line.startswith("data:"):
+                        data.append(line[5:].strip())
+                    elif not line and data:
+                        self._dispatch(event, "\n".join(data))
+                        event, data = "message", []
+        except (httpx.HTTPError, McpError) as exc:
+            err = exc if isinstance(exc, McpError) else McpError(f"Cannot reach {self.url}: {exc.__class__.__name__}")
+            if self._ready and not self._ready.done():
+                self._ready.set_exception(err)
+            for fut in self._pending.values():
+                if not fut.done():
+                    fut.set_exception(err)
+            self._pending.clear()
+
+    def _dispatch(self, event: str, data: str) -> None:
+        if event == "endpoint":
+            self.endpoint = urllib.parse.urljoin(self.url, data)
+            if self._ready and not self._ready.done():
+                self._ready.set_result(True)
+            return
+        try:
+            msg = json.loads(data)
+        except ValueError:
+            return
+        if isinstance(msg, dict) and "id" in msg:
+            fut = self._pending.pop(msg["id"], None)
+            if fut and not fut.done():
+                fut.set_result(msg)
+
+    async def _post(self, msg: dict[str, Any]) -> None:
+        if not self.endpoint:
+            raise McpError("The MCP server is not connected")
+        try:
+            resp = await self.client.post(self.endpoint, json=msg, headers=self.headers, timeout=30.0)
+        except httpx.HTTPError as exc:
+            raise McpError(f"Cannot reach {self.endpoint}: {exc.__class__.__name__}") from exc
+        if resp.status_code >= 400:
+            raise McpError(f"HTTP {resp.status_code} from the MCP server")
+
+    async def request(self, method: str, params: dict | None = None, timeout: float = REQUEST_TIMEOUT) -> Any:
+        self._next += 1
+        rid = self._next
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._pending[rid] = fut
+        await self._post({"jsonrpc": "2.0", "id": rid, "method": method, **({"params": params} if params else {})})
+        try:
+            msg = await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError as exc:
+            self._pending.pop(rid, None)
+            raise McpError(f"{method} timed out") from exc
+        if "error" in msg:
+            raise McpError(f"{method}: {msg['error'].get('message', msg['error'])}")
+        return msg.get("result")
+
+    async def notify(self, method: str, params: dict | None = None) -> None:
+        await self._post({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})
+
+    @property
+    def alive(self) -> bool:
+        return self._task is not None and not self._task.done() and not self.client.is_closed
+
+    async def close(self) -> None:
+        if self._task:
+            self._task.cancel()
+        await self.client.aclose()
+
+
 # --- the hub ----------------------------------------------------------------------
 Approve = Callable[..., Awaitable[bool]]
 Audit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -349,10 +472,13 @@ class McpHub:
         self.approve, self.audit = approve, audit
         self._client_factory = client_factory or (lambda: httpx.AsyncClient(timeout=REQUEST_TIMEOUT))
         self._base_env = base_env if base_env is not None else dict(os.environ)
-        self._sessions: dict[str, StdioSession | HttpSession] = {}
+        self._sessions: dict[str, StdioSession | HttpSession | SseSession] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self.redactor = Redactor()
         db.executescript(SCHEMA)
+        cols = {r["name"] for r in db.query("PRAGMA table_info(mcp_servers)")}
+        if "headers_json" not in cols:
+            db.execute("ALTER TABLE mcp_servers ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'")
 
     # --- registry -------------------------------------------------------------
     def catalog(self) -> list[dict[str, Any]]:
@@ -381,10 +507,12 @@ class McpHub:
             and bool(old["docker"]) == cfg.docker and old["url"] == cfg.url
         self.db.execute(
             "INSERT OR REPLACE INTO mcp_servers(name, label, transport, command, args_json, env_json, url, header_secret, "
-            "docker, docker_image, enabled, approved, tools_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "docker, docker_image, enabled, approved, tools_json, headers_json) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (cfg.name, cfg.label, cfg.transport, cfg.command, json.dumps(cfg.args), json.dumps(cfg.env), cfg.url,
              cfg.header_secret, int(cfg.docker), cfg.docker_image, int(cfg.enabled),
-             int(bool(old and old["approved"]) and same_cmd), old["tools_json"] if old and same_cmd else "[]"))
+             int(bool(old and old["approved"]) and same_cmd), old["tools_json"] if old and same_cmd else "[]",
+             json.dumps(cfg.headers)))
         return self.server(cfg.name)
 
     def install(self, name: str, params: dict[str, str] | None = None) -> ServerConfig:
@@ -430,7 +558,7 @@ class McpHub:
             return argv, {**env, **secrets}
         return [cfg.command, *args], {**env, **secrets}
 
-    async def start(self, name: str) -> StdioSession | HttpSession:
+    async def start(self, name: str) -> StdioSession | HttpSession | SseSession:
         lock = self._locks.setdefault(name, asyncio.Lock())
         async with lock:
             current = self._sessions.get(name)
@@ -450,7 +578,7 @@ class McpHub:
                     if not ok:
                         raise McpError(f"Starting {cfg.label} was not approved")
                     self.db.execute("UPDATE mcp_servers SET approved = 1 WHERE name = ?", (name,))
-                session: StdioSession | HttpSession = StdioSession(argv, env)
+                session: StdioSession | HttpSession | SseSession = StdioSession(argv, env)
             else:
                 headers = {}
                 if cfg.header_secret:
@@ -458,7 +586,13 @@ class McpHub:
                     if not token:
                         raise McpError(f"{cfg.label} needs the secret {cfg.header_secret}. Add it in Settings > Vault.")
                     headers["Authorization"] = f"Bearer {token}"
-                session = HttpSession(cfg.url or "", headers, self._client_factory)
+                for header, secret in cfg.headers.items():
+                    value = self.vault.get(secret)
+                    if not value:
+                        raise McpError(f"{cfg.label} needs the secret {secret}. Add it in Settings > Vault.")
+                    headers[header] = value
+                session = (SseSession if cfg.transport == "sse" else HttpSession)(
+                    cfg.url or "", headers, self._client_factory)
             await session.open()
             try:
                 await session.request("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
@@ -476,7 +610,7 @@ class McpHub:
             return session
 
     @staticmethod
-    async def _list_tools(session: StdioSession | HttpSession) -> list[dict[str, Any]]:
+    async def _list_tools(session: StdioSession | HttpSession | SseSession) -> list[dict[str, Any]]:
         tools: list[dict[str, Any]] = []
         cursor = None
         for _ in range(20):
