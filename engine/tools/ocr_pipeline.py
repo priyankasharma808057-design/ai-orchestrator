@@ -157,18 +157,23 @@ def _box(points: Any) -> tuple[float, float, float, float]:
 RAPIDOCR_STAGES = ("ch_ppocr_v3_det", "ch_ppocr_v2_cls", "ch_ppocr_v3_rec")
 
 
-def _alias_rapidocr_stages() -> None:
+def _package_rapidocr_stages(rapidocr_cls: Any) -> None:
     """rapidocr-onnxruntime 1.x loads its stages by bare name ("ch_ppocr_v3_det") after putting its
-    own folder on sys.path. A compiled engine.exe has no such folder, so register the packaged
-    copies under those names first. Harmless when running from source."""
+    own folder on sys.path. A compiled engine.exe has no such folder, so load the packaged copies
+    ("rapidocr_onnxruntime.ch_ppocr_v3_det") instead, and register them under the bare names too.
+    Harmless when running from source: the packaged copy is the same code."""
     import sys
 
-    for stage in RAPIDOCR_STAGES:
-        if stage not in sys.modules:
-            try:
-                sys.modules[stage] = importlib.import_module(f"rapidocr_onnxruntime.{stage}")
-            except ImportError:
-                pass
+    def init_module(module_name: str, class_name: str) -> Any:
+        if module_name in RAPIDOCR_STAGES:
+            module = importlib.import_module(f"rapidocr_onnxruntime.{module_name}")
+            sys.modules.setdefault(module_name, module)
+        else:
+            module = importlib.import_module(module_name)
+        return getattr(module, class_name)
+
+    if hasattr(rapidocr_cls, "init_module"):
+        rapidocr_cls.init_module = staticmethod(init_module)
 
 
 class RapidOcrBackend:
@@ -188,7 +193,7 @@ class RapidOcrBackend:
         if self._engine is None:
             try:
                 from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-not-found]
-                _alias_rapidocr_stages()
+                _package_rapidocr_stages(RapidOCR)
             except ImportError:
                 try:
                     from rapidocr import RapidOCR  # type: ignore[import-not-found,no-redef]
@@ -411,7 +416,7 @@ class OcrPipeline:
             "cloud_vision": s.get("ocr_cloud_vision", "ask"),
             "max_vision_pages": int(s.get("ocr_max_vision_pages", 8)),
             "offline_only": bool(s.get("ocr_offline_only", False)),
-            "ctx": int(s.get("llm_ctx_size", 2048)),
+            "ctx": int(s.get("llm_ctx_size") or 2048),
         }
 
     def backend(self) -> OcrBackend:
