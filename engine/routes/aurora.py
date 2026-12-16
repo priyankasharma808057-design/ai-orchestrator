@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import secrets
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -10,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from core.asset_manager import AssetError
 from core.contacts import ContactError
+from core.voice_input import WakeError
 from connectors.custom_builder import BuilderError, webhook_connector
 from connectors.google import CLIENT_ID, CLIENT_SECRET, SERVICES, GoogleError
 from connectors.mcp_client import McpError
@@ -48,6 +51,10 @@ class SpeakIn(BaseModel):
 
 class AssetsIn(BaseModel):
     ids: list[str] | None = Field(default=None, max_length=20)
+
+
+class WakeModelIn(BaseModel):
+    model: str = Field(min_length=100, max_length=42_000_000)    # base64 .onnx, up to 30 MB
 
 
 class MemoryTextIn(BaseModel):
@@ -240,6 +247,27 @@ def register(api: APIRouter, engine: "Engine") -> None:
             return engine.assets.remove_voice(asset_id)
         except AssetError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    # --- wake word ----------------------------------------------------------------------
+    @api.get("/wake")
+    def wake_status() -> dict:
+        return engine.wake.status().to_dict()
+
+    @api.post("/wake/model")
+    def wake_install(body: WakeModelIn) -> dict:
+        """Installs a hey_sutra.onnx the user picked; it is checked before it replaces the old one."""
+        try:
+            data = base64.b64decode(body.model, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(400, "The model was not sent as base64") from exc
+        try:
+            return engine.wake.install_custom(data).to_dict()
+        except WakeError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @api.delete("/wake/model")
+    def wake_remove() -> dict:
+        return engine.wake.remove_custom().to_dict()
 
     # --- Settings > Memory --------------------------------------------------------------
     @api.get("/memories")

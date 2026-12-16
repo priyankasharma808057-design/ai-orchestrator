@@ -117,6 +117,8 @@ export interface Settings {
   hotkey_target: "aurora" | "quickbar";
   aurora_project: string;
   wake_word: boolean;
+  wake_engine: "auto" | "custom" | "hey_jarvis" | "phrase";
+  wake_sensitivity: number;
   guider_slot: string;
   worker_fast_slot: string;
   worker_deep_slot: string;

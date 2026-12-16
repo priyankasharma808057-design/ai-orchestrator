@@ -1,4 +1,4 @@
-import { Download, Loader2, Plus, RefreshCw, Trash2, Volume2 } from "lucide-react";
+import { Download, Loader2, Plus, RefreshCw, Trash2, Upload, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -10,13 +10,16 @@ import {
   type GovernorStatus,
   type Memory,
   type VoiceOutputStatus,
+  type WakeStatus,
 } from "../../lib/aurora";
+import { toBase64 } from "../../lib/voice";
 import type { McpServer } from "../../lib/hub";
 import type { Settings, SlotStatus } from "../../lib/types";
 import { Row, useSave } from "../Desktop/DesktopSettings";
 import { Field, inputCls, Section, Toggle } from "../Settings/SettingsPage";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx } from "../ui";
+import { WAKE_CHANGED } from "./WakeListener";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -147,9 +150,6 @@ function VoiceControlsSection() {
           <option value="quickbar">Quick bar</option>
         </select>
       </Row>
-      <Row label='Wake word "Hey Sutra"' hint="Off by default. It needs a trained wake-word model in models\wakeword, which Sutra does not ship yet, so the switch stays off until one is there.">
-        <Toggle label="Wake word" checked={false} onChange={() => setNote('No "Hey Sutra" model is installed, so the wake word stays off. Use Alt+Space.')} />
-      </Row>
       <Row label="Spoken replies" hint="Auto speaks a short summary only when you asked by voice.">
         <select className={cx(inputCls, "w-48")} value={settings.voice_reply_mode} aria-label="Spoken replies"
           onChange={(e) => void save({ voice_reply_mode: e.target.value as Settings["voice_reply_mode"] })}>
@@ -204,6 +204,176 @@ function VoiceControlsSection() {
         <span className="text-[11.5px] text-faint">
           {out ? (out.backend === "piper" ? "Using Piper" : out.backend === "winrt" ? "Using the Windows voice" : "No voice engine yet") : ""}
         </span>
+      </div>
+      {(error || note) && <p className="text-[12px] text-muted">{error ?? note}</p>}
+    </Section>
+  );
+}
+
+// --- Wake word --------------------------------------------------------------------------------
+const WAKE_ENGINES: { value: WakeStatus["engine"]; label: string }[] = [
+  { value: "auto", label: "Automatic" },
+  { value: "custom", label: "My hey_sutra.onnx" },
+  { value: "phrase", label: 'Built-in "Hey Sutra"' },
+  { value: "hey_jarvis", label: 'Test word "Hey Jarvis"' },
+];
+
+const ACTIVE_LABEL: Record<NonNullable<WakeStatus["active"]>, string> = {
+  custom: "your hey_sutra.onnx",
+  phrase: 'the built-in "Hey Sutra" (voice input checks short phrases)',
+  hey_jarvis: 'the test word "Hey Jarvis"',
+};
+
+export function WakeWordSection() {
+  const { settings, subscribe } = useEngine();
+  const api = useAurora();
+  const { save, error } = useSave();
+  const [wake, setWake] = useState<WakeStatus | null>(null);
+  const [sens, setSens] = useState<number | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    api.wake().then(setWake).catch(() => setWake(null));
+  }, [api]);
+  useEffect(reload, [reload, settings?.wake_word, settings?.wake_engine, settings?.wake_sensitivity]);
+  useEffect(
+    () =>
+      subscribe((m) => {
+        if (m.type === "assets.progress" && m.id.startsWith("wake-")) setNote(m.message);
+        if (m.type === "assets.done") {
+          setBusy(null);
+          reload();
+        }
+      }),
+    [subscribe, reload],
+  );
+
+  if (!settings) return null;
+  const changed = (w: WakeStatus) => {
+    setWake(w);
+    window.dispatchEvent(new Event(WAKE_CHANGED));
+  };
+
+  const upload = async (file: File) => {
+    setNote(null);
+    setBusy("upload");
+    try {
+      changed(await api.installWakeModel(toBase64(new Uint8Array(await file.arrayBuffer()))));
+      setNote(`${file.name} is installed as hey_sutra.onnx.`);
+    } catch (e) {
+      setNote(msg(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const removeModel = async () => {
+    setNote(null);
+    try {
+      changed(await api.removeWakeModel());
+    } catch (e) {
+      setNote(msg(e));
+    }
+  };
+  const download = async (ids: string[]) => {
+    setNote(null);
+    setBusy(ids.join(","));
+    try {
+      await api.installAssets(ids);
+    } catch (e) {
+      setBusy(null);
+      setNote(msg(e));
+    }
+  };
+
+  const value = sens ?? settings.wake_sensitivity ?? 0.5;
+  const commitSens = () => {
+    if (sens !== null && sens !== settings.wake_sensitivity) void save({ wake_sensitivity: sens });
+    setSens(null);
+  };
+
+  return (
+    <Section title="Wake word" body='Say "Hey Sutra" to open the HUD without Alt+Space. While it is on, Sutra listens to the microphone on this PC; the audio is never recorded or sent anywhere.'>
+      <Row label="Listen for the wake word" hint="Off by default. Alt+Space works either way.">
+        <Toggle label="Wake word" checked={settings.wake_word} onChange={(v) => void save({ wake_word: v })} />
+      </Row>
+      <Row label="Wake word engine" hint="Automatic uses your hey_sutra.onnx when it is installed, and the built-in Hey Sutra until then.">
+        <select className={cx(inputCls, "w-52")} value={settings.wake_engine ?? "auto"} aria-label="Wake word engine"
+          onChange={(e) => void save({ wake_engine: e.target.value as WakeStatus["engine"] })}>
+          {WAKE_ENGINES.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Sensitivity" hint="Higher wakes from further away but more often by mistake.">
+        <div className="flex items-center gap-2">
+          <input type="range" min={0.1} max={0.9} step={0.1} value={value} aria-label="Wake sensitivity" className="w-36 accent-[#4FD8E8]"
+            onChange={(e) => setSens(Number(e.target.value))} onPointerUp={commitSens} onKeyUp={commitSens} onBlur={commitSens} />
+          <span className="w-8 font-mono text-[11.5px] text-faint">{value.toFixed(1)}</span>
+        </div>
+      </Row>
+
+      {wake && (
+        <div className="rounded-lg bg-raised p-3 text-[12px]" data-testid="wake-status">
+          {wake.active ? (
+            <p>
+              <span className={settings.wake_word ? "text-ok" : "text-muted"}>{settings.wake_word ? "Listening with " : "Will listen with "}</span>
+              {ACTIVE_LABEL[wake.active]}.
+            </p>
+          ) : (
+            <p className="text-warn">{wake.reason}</p>
+          )}
+          {wake.note && <p className="mt-1 text-muted">{wake.note}</p>}
+        </div>
+      )}
+
+      <div className="space-y-2 rounded-lg bg-raised p-3">
+        <div className="text-[12.5px] font-medium">Your hey_sutra.onnx</div>
+        <p className="text-[11.5px] text-faint">
+          An openWakeWord model trained on "Hey Sutra". Choose the file here, or copy it into{" "}
+          <span className="font-mono">{wake?.folder ?? "models\\wakeword"}</span> and switch the wake word off and on again.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className={cx("inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[13px] text-muted ring-1 ring-inset ring-line hover:text-fg", busy === "upload" && "pointer-events-none opacity-60")}>
+            {busy === "upload" ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />} Choose .onnx file
+            <input type="file" accept=".onnx" className="hidden" aria-label="Wake word model file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void upload(f);
+              }} />
+          </label>
+          {wake?.custom_present && (
+            <>
+              <span className={cx("text-[11.5px]", wake.custom_frames ? "text-ok" : "text-warn")}>
+                {wake.custom_frames ? "Installed" : "Installed, but not usable"}
+              </span>
+              <Button variant="ghost" className="h-7 px-2" onClick={() => void removeModel()} aria-label="Remove hey_sutra.onnx">
+                <Trash2 className="size-3.5" />
+              </Button>
+            </>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-[12px]">
+          <span className="flex-1">Feature models (needed by any .onnx wake word)</span>
+          {wake?.features_present ? (
+            <span className="text-[11.5px] text-ok">Ready</span>
+          ) : (
+            <Button className="h-7" disabled={busy !== null} onClick={() => void download(["wake-features"])}>
+              {busy === "wake-features" ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Download
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="flex-1">Test word "Hey Jarvis", to try the wake word now</span>
+          {wake?.jarvis_present ? (
+            <span className="text-[11.5px] text-ok">Ready</span>
+          ) : (
+            <Button className="h-7" disabled={busy !== null} onClick={() => void download(wake?.features_present ? ["wake-jarvis"] : ["wake-features", "wake-jarvis"])}>
+              {busy?.includes("wake-jarvis") ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Download
+            </Button>
+          )}
+        </div>
       </div>
       {(error || note) && <p className="text-[12px] text-muted">{error ?? note}</p>}
     </Section>
@@ -584,6 +754,7 @@ export function AuroraSettings() {
     <>
       <PerformanceSection />
       <VoiceControlsSection />
+      <WakeWordSection />
       <GuiderSection />
       <MemorySection />
       <ContactsSection />

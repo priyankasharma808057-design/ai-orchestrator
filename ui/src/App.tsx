@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AuroraHUD } from "./components/Aurora/AuroraHUD";
 import { AuroraSettings } from "./components/Aurora/AuroraSettings";
+import { WakeListener } from "./components/Aurora/WakeListener";
 import { ApprovalModal } from "./components/ApprovalModal/ApprovalModal";
 import { CaptureOverlay } from "./components/Desktop/CaptureOverlay";
 import { DesktopSettings } from "./components/Desktop/DesktopSettings";
@@ -56,6 +57,7 @@ function Workspace({ warnings }: { warnings: string[] }) {
       {wizard && <SetupWizard force={wizard === "repair"} onClose={() => setWizard(null)} />}
       <ApprovalModal />
       <DesktopSync onOpenPlayground={() => setView("playground")} />
+      <WakeListener />
     </>
   );
 }

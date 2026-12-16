@@ -37,6 +37,7 @@ from core import bootstrap, downloader
 from core.config import Paths
 from core.voice import VOICE_MODELS, model_url as whisper_url
 from core.voice_output import VOICES, voice_files, voice_urls
+from core.voice_input import FEATURE_FILES, JARVIS_FILE, feature_url
 
 log = logging.getLogger("engine.assets")
 
@@ -61,7 +62,7 @@ class AssetError(RuntimeError):
 @dataclass
 class Asset:
     id: str
-    group: str                       # stt | tts | voice | llm
+    group: str                       # stt | tts | voice | wake | llm
     label: str
     size_mb: int
     files: list[tuple[str, Path]] = field(default_factory=list)    # (url, dest) for plain files
@@ -174,6 +175,14 @@ class AssetManager:
                              required=False, removable=not default and name not in selected,
                              note="Default voice" if default else "Extra voice"))
 
+        wake_dir = self.paths.models / "wakeword"
+        out.append(Asset("wake-features", "wake", "Wake-word feature models (openWakeWord)", 3,
+                         files=[(feature_url(name), wake_dir / name) for name in FEATURE_FILES],
+                         required=False, note="Needed by hey_sutra.onnx and Hey Jarvis"))
+        out.append(Asset("wake-jarvis", "wake", "Test wake word: Hey Jarvis", 2,
+                         files=[(feature_url(JARVIS_FILE[0]), wake_dir / JARVIS_FILE[0])],
+                         required=False, removable=True, note="Try the wake word before hey_sutra.onnx exists"))
+
         if not s.get("skip_local_llm"):
             quant = self.llm_quant()
             url = s.get("llm_url") or qwen_url(quant)
@@ -185,8 +194,10 @@ class AssetManager:
 
     def plan(self) -> dict[str, Any]:
         items = [a.to_dict() for a in self.catalog()]
+        wake_on = bool(self._settings().get("wake_word"))
         default_ids = [a["id"] for a in items if not a["installed"]
-                       and (a["group"] != "voice" or VOICES[a["id"].split(":", 1)[1]]["default"])]
+                       and (a["group"] != "voice" or VOICES[a["id"].split(":", 1)[1]]["default"])
+                       and (a["group"] != "wake" or (wake_on and a["id"] == "wake-features"))]
         return {"assets": items, "recommended": default_ids, "running": self.running,
                 "skip_local_llm": bool(self._settings().get("skip_local_llm")),
                 "download_mb": sum(a["size_mb"] - a["partial_mb"] for a in items if a["id"] in default_ids)}
@@ -203,7 +214,11 @@ class AssetManager:
         return self.client
 
     async def _fetch(self, asset_id: str, url: str, dest: Path) -> None:
-        sha = await bootstrap.huggingface_sha256(self._http(), url) if url.endswith((".bin", ".gguf", ".onnx")) else None
+        known = {**FEATURE_FILES, JARVIS_FILE[0]: JARVIS_FILE[1]}
+        if dest.name in known and url.startswith("https://github.com/"):
+            sha: str | None = known[dest.name]
+        else:
+            sha = await bootstrap.huggingface_sha256(self._http(), url) if url.endswith((".bin", ".gguf", ".onnx")) else None
 
         async def on_progress(p: downloader.Progress) -> None:
             await self._status(asset_id, "downloading", f"Downloading {dest.name}", download=p.to_dict())
@@ -293,15 +308,15 @@ class AssetManager:
     def remove_voice(self, asset_id: str) -> dict[str, Any]:
         """Removes an extra Piper voice (Rohan, Priyamvada). Default and selected voices stay."""
         asset = next((a for a in self.catalog() if a.id == asset_id), None)
-        if asset is None or asset.group != "voice":
-            raise AssetError("Only Piper voices can be removed here")
+        if asset is None or asset.group not in ("voice", "wake"):
+            raise AssetError("Only Piper voices and the test wake word can be removed here")
         if not asset.removable:
             raise AssetError("This voice is a default or the one in use. Pick another voice first.")
         freed = 0
-        voices_dir = piper_voices_dir(self.paths).resolve()
+        folder = (piper_voices_dir(self.paths) if asset.group == "voice" else self.paths.models / "wakeword").resolve()
         for _url, dest in asset.files:
             for f in (dest, dest.with_name(dest.name + ".part")):
-                if f.is_file() and f.resolve().parent == voices_dir:
+                if f.is_file() and f.resolve().parent == folder:
                     freed += f.stat().st_size
                     f.unlink()
         return {"id": asset_id, "removed": True, "freed_mb": round(freed / (1024 * 1024), 1)}

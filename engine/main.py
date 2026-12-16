@@ -77,6 +77,7 @@ from connectors.triggers import TriggerError, TriggerManager  # noqa: E402
 from core.analytics import Analytics  # noqa: E402
 from core.bridge import Bridge  # noqa: E402
 from core.voice import Voice  # noqa: E402
+from core.voice_input import WakeError, WakeWord, decode_pcm  # noqa: E402
 from core import asset_manager  # noqa: E402
 from core.asset_manager import AssetManager  # noqa: E402
 from core.command_router import CommandRouter  # noqa: E402
@@ -278,6 +279,8 @@ class Engine:
         self.voice = Voice(binary=lambda: bootstrap.whisper_path(paths), models_dir=paths.models / "whisper",
                            scratch=paths.cache / "voice", settings=self.db.settings,
                            profile_model=self.profile_whisper)
+        self.wake = WakeWord(paths.models / "wakeword", settings=self.db.settings,
+                             transcribe=self._wake_transcribe, phrase_ready=lambda: bool(self.voice.status()["ready"]))
         self.bridge = Bridge(paths.data / "bridge.key", settings=self.db.settings, emit=self.hub.broadcast,
                              extra_ids=[e.strip() for e in os.environ.get("SUTRA_EXTENSION_IDS", "").split(",")
                                         if e.strip()])
@@ -322,6 +325,9 @@ class Engine:
     async def _memory_json(self, system: str, user: str) -> dict:
         result, _usage = await self.llm.chat_json(system, user, max_tokens=700)
         return result
+
+    async def _wake_transcribe(self, wav: bytes) -> str:
+        return str((await self.voice.transcribe(wav))["text"])
 
     def aurora_project(self) -> str | None:
         """The project Aurora tasks work in: the one picked in Settings, else the most recently used one."""
@@ -862,6 +868,49 @@ def create_app(
             pass
         finally:
             engine.hub.remove(websocket)
+
+    # Wake word: the main window streams 16 kHz mono 16-bit PCM here while "Hey Sutra" is on.
+    # Audio stays in memory for the detector's few seconds of context and is never written out.
+    @app.websocket("/ws/wake")
+    async def ws_wake(websocket: WebSocket) -> None:
+        protocols = websocket.scope.get("subprotocols", [])
+        if (not auth.origin_allowed(websocket.headers.get("origin"), origins)
+                or auth.WS_PROTOCOL not in protocols
+                or not auth.token_matches(token, auth.token_from_subprotocols(protocols))):
+            await websocket.close(code=4401)
+            return
+        await websocket.accept(subprotocol=auth.WS_PROTOCOL)
+        try:
+            detector = engine.wake.detector()
+        except WakeError as exc:
+            await websocket.send_json({"type": "wake.off", "reason": str(exc)})
+            await websocket.close(code=1000)
+            return
+        except Exception as exc:  # a broken model file must not take the engine down
+            log.warning("wake detector failed to start: %s", exc)
+            await websocket.send_json({"type": "wake.off", "reason": f"The wake-word model could not start: {exc}"[:300]})
+            await websocket.close(code=1000)
+            return
+        await websocket.send_json({"type": "wake.ready", "engine": detector.name})
+        try:
+            while True:
+                msg = await websocket.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                data = msg.get("bytes")
+                if not data:
+                    continue
+                try:
+                    pcm = decode_pcm(data)
+                except WakeError as exc:
+                    await websocket.send_json({"type": "wake.error", "reason": str(exc)})
+                    continue
+                hit = await detector.feed(pcm)
+                if hit:
+                    await websocket.send_json({"type": "wake", **hit})
+                    await engine.hub.broadcast({"type": "wake.detected", "engine": hit["engine"]})
+        except (WebSocketDisconnect, RuntimeError):
+            pass
 
     return app
 

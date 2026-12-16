@@ -174,6 +174,23 @@ export interface AssetsPlan {
   download_mb: number;
 }
 
+/** Wake word state (engine/core/voice_input.py WakeStatus). */
+export interface WakeStatus {
+  enabled: boolean;
+  engine: "auto" | "custom" | "hey_jarvis" | "phrase";
+  /** The detector that runs now, or null when none can. */
+  active: "custom" | "hey_jarvis" | "phrase" | null;
+  reason: string | null;
+  note: string | null;
+  custom_present: boolean;
+  custom_frames: number | null;
+  features_present: boolean;
+  jarvis_present: boolean;
+  phrase_ready: boolean;
+  sensitivity: number;
+  folder: string;
+}
+
 export interface CachedTool {
   server: string;
   name: string;
@@ -208,6 +225,9 @@ export function auroraApi(c: EngineClient) {
     voiceOutput: () => r<VoiceOutputStatus>("GET", "/api/voice/output"),
     speak: (text: string) => r<{ spoken: boolean; reason?: string }>("POST", "/api/voice/speak", { text }),
     stopVoice: () => r<{ stopped: boolean }>("POST", "/api/voice/stop"),
+    wake: () => r<WakeStatus>("GET", "/api/wake"),
+    installWakeModel: (model: string) => r<WakeStatus>("POST", "/api/wake/model", { model }),
+    removeWakeModel: () => r<WakeStatus>("DELETE", "/api/wake/model"),
     assets: () => r<AssetsPlan>("GET", "/api/assets"),
     installAssets: (ids?: string[]) => r<{ started: string[] }>("POST", "/api/assets/install", ids ? { ids } : {}),
     cancelAssets: () => r<{ cancelled: boolean }>("POST", "/api/assets/cancel"),

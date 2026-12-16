@@ -177,6 +177,9 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "hotkey_target": ("aurora", _choice("aurora", "quickbar")),
     "aurora_project": ("", _slot_id),
     "wake_word": (False, _bool),
+    # auto: hey_sutra.onnx when it is installed, else the built-in phrase detector (core/voice_input.py).
+    "wake_engine": ("auto", _choice("auto", "custom", "hey_jarvis", "phrase")),
+    "wake_sensitivity": (0.5, _float_range(0.1, 0.9)),
     "guider_slot": ("", _slot_id),
     "worker_fast_slot": ("", _slot_id),
     "worker_deep_slot": ("", _slot_id),

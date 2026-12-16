@@ -64,10 +64,10 @@ npm install
 ## 3. Run the tests
 
 ```powershell
-# Engine (pytest): 365 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
+# Engine (pytest): 395 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
 cd engine; ..\.venv\Scripts\python -m pytest -q; cd ..
 
-# UI (Vitest + jsdom): 55 tests
+# UI (Vitest + jsdom): 58 tests
 npm --prefix ui test
 npm run typecheck
 
@@ -285,6 +285,7 @@ The window title is **Sutra**, the tray tooltip is **Sutra — Local AI Orchestr
 | `Alt+Space` does nothing | Another app has it. Sutra falls back to `Ctrl+Alt+Space`, or pick a shortcut in Settings |
 | Explorer entries don't show | On Windows 11 look under **Show more options**. Restart Explorer if needed |
 | A window shows an error card instead of the app | Something in that window crashed, often because a model or voice file isn't downloaded yet. Press **Try again**, or fetch the files in **Setup**. The rest of Sutra keeps running |
+| "Hey Sutra" does nothing | Open **Settings → Wake word**: the box under the switches says which engine listens or what is missing. Windows must allow microphone access for desktop apps (Settings → Privacy & security → Microphone) |
 | The quick bar or companion is off-screen after unplugging a monitor | Open it again: Sutra moves a window back to the top centre (quick bar) or bottom-right (companion) when its last spot isn't on any screen |
 
 ---
@@ -314,7 +315,17 @@ Add contacts in **Settings → Contacts** (by hand or from a `.vcf` export).
 
 **Secrets.** API keys and tokens are kept in Windows Credential Manager as `Sutra/<name>` (Control Panel → Credential Manager → Windows Credentials). A `vault.enc` from an older build is moved there on first start.
 
-**Not built yet.** The "Hey Sutra" wake word has a setting, but no trained model for that phrase exists, so it stays off. Echo from other apps' audio is not cancelled: the microphone uses WebView2's own echo cancellation, and a new `Alt+Space` stops Sutra's own reply.
+**Wake word "Hey Sutra".** Off by default. Turn it on in **Settings → Wake word**. While it is on, the main window streams the microphone to the local engine, which listens for the phrase and opens the HUD, listening. Nothing is recorded or sent off the PC. There are three ways to listen:
+
+| Engine | What it needs | Notes |
+|---|---|---|
+| **Your `hey_sutra.onnx`** | An openWakeWord model trained on "Hey Sutra", plus the wake-word feature models (**Download** in the same section, about 2.4 MB) | Choose the file with **Choose .onnx file**, or copy it to `%LOCALAPPDATA%\Sutra\models\wakeword\hey_sutra.onnx` and switch the wake word off and on. Sutra checks that it is an openWakeWord classifier (input `[1, N, 96]`) before using it |
+| **Built-in "Hey Sutra"** | Voice input (whisper.cpp), installed in Setup | Works now, with no extra model. A light energy gate finds short phrases with a pause after them and asks whisper whether they say "Hey Sutra" or "हे सूत्र". Uses a little CPU each time you speak a short phrase |
+| **Test word "Hey Jarvis"** | The openWakeWord "Hey Jarvis" model and the feature models (**Download**, about 3.7 MB with the feature models) | Only for trying the wake word pipeline before your own model exists |
+
+**Automatic** (the default) uses your `hey_sutra.onnx` when it is installed and usable, and the built-in "Hey Sutra" until then. **Sensitivity** moves the score threshold; raise it if Sutra misses you, lower it if it wakes by mistake. To train your own model, use openWakeWord's automatic training notebook with the phrase "hey sutra" and export the ONNX file.
+
+**Not built yet.** Echo from other apps' audio is not cancelled: the microphone uses WebView2's own echo cancellation, and a new `Alt+Space` stops Sutra's own reply.
 
 ---
 
@@ -324,4 +335,4 @@ Built and tested in a Linux VM: all engine tests (pytest), all UI tests (Vitest)
 
 On Linux, the Nuitka-compiled engine needed RapidOCR's and ONNX Runtime's `*.libs` folders copied next to `engine` by hand (a patchelf quirk). Windows builds do not have this problem.
 
-Only a Windows PC can confirm: the Aurora HUD window (no-activate, transparency, resizing), its chimes and voice replies (PlaySound, WASAPI ducking, barge-in), pasting into WhatsApp (SendInput), Credential Manager, Windows voices (WinRT), the VRAM reading from the registry, Piper and whisper.cpp on Windows, Google sign-in in a real browser, the tray, transparent click-through overlays, the global shortcut, screen-region capture (GDI), the Explorer menu (registry), Windows OCR (WinRT), the DPAPI vault, whisper.cpp voice input, the Nuitka MSVC build of `engine.exe`, and the extension in a real browser.
+Only a Windows PC can confirm: the Aurora HUD window (no-activate, transparency, resizing), its chimes and voice replies (PlaySound, WASAPI ducking, barge-in), pasting into WhatsApp (SendInput), Credential Manager, Windows voices (WinRT), the VRAM reading from the registry, Piper and whisper.cpp on Windows, Google sign-in in a real browser, the wake word listening to a real microphone, the tray, transparent click-through overlays, the global shortcut, screen-region capture (GDI), the Explorer menu (registry), Windows OCR (WinRT), the DPAPI vault, whisper.cpp voice input, the Nuitka MSVC build of `engine.exe`, and the extension in a real browser.

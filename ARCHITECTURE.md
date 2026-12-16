@@ -134,8 +134,23 @@ All routes are under `/api` and need the `X-Sutra-Token` header.
 | `GET /google`, `PUT /google/client`, `POST /google/{service}/connect|disconnect` | Google connectors |
 | `POST /mcp/import`, `POST /mcp/servers/{name}/discover`, `GET /mcp/cached`, `GET /mcp/select` | MCP |
 | `POST /connectors/webhook` | Custom webhook connector |
+| `GET /wake`, `POST /wake/model {model: base64}`, `DELETE /wake/model` | Wake word status; install or remove `hey_sutra.onnx` |
 
-WebSocket events added for the HUD: `aurora.result`, `lane.progress`, `lane.report`, `voice.play`, `assets.progress`, `assets.done`.
+WebSocket events added for the HUD: `aurora.result`, `lane.progress`, `lane.report`, `voice.play`, `assets.progress`, `assets.done`, `wake.detected`.
+
+## Wake word (`engine/core/voice_input.py`)
+
+Off by default (`wake_word`). When it is on, the main window's `WakeListener` opens the microphone (16 kHz, WebView2 echo cancellation) and streams 16-bit PCM to `ws://127.0.0.1:<port>/ws/wake`, which takes the same token subprotocol and origin check as `/ws`. The engine answers `wake.ready`, `wake.off` (with the reason), `wake.error` and `wake`; on a wake it also broadcasts `wake.detected`, and the listener calls `aurora_show("listening")`. A second wake within 4 s is ignored. Nothing is stored.
+
+`wake_engine` picks the detector:
+
+* `custom`: `models/wakeword/hey_sutra.onnx`, an openWakeWord classifier (input `[1, N, 96]`, checked before use), run on CPU with onnxruntime behind openWakeWord's `melspectrogram.onnx` and `embedding_model.onnx` (asset `wake-features`, SHA-256 pinned, from the openWakeWord v0.5.1 GitHub release).
+* `phrase`: the built-in "Hey Sutra". An adaptive energy gate finds bursts of 0.35 to 2.6 s followed by a 0.45 s pause; only those go to whisper.cpp, and a wake needs at most five words with a "sutra"-like word that stands alone or follows a greeting ("hey", "hi", "ok", "हे"). Longer talk is never transcribed.
+* `hey_jarvis`: openWakeWord's pretrained "Hey Jarvis" (asset `wake-jarvis`), for testing the ONNX path.
+* `auto` (default): `custom` when `hey_sutra.onnx` is present and valid, else `phrase`.
+
+`wake_sensitivity` (0.1 to 0.9) sets the ONNX score threshold (`1 − sensitivity`) and the phrase gate's level above the noise floor.
+
 
 ## Rust shell commands (Aurora)
 
@@ -143,5 +158,4 @@ WebSocket events added for the HUD: `aurora.result`, `lane.progress`, `lane.repo
 
 ## Not built yet
 
-* **Wake word "Hey Sutra"**: the setting exists and is off. No pretrained openWakeWord model for this phrase exists, and no listener is wired, so the switch stays off. Alt+Space is the way in.
 * **WASAPI loopback echo cancellation**: the mic uses WebView2's built-in echo cancellation. Barge-in stops Sutra's own replies, but echo from other apps' audio is not cancelled.
