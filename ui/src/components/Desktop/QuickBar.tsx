@@ -1,7 +1,7 @@
 import { Copy, Crop, ExternalLink, Globe, ImagePlus, Loader2, Mic, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import { desktop, hideSelf, onDesktopEvent, currentWindow } from "../../lib/desktop";
+import { currentWindow, desktop, dragWindow, hideOnBlur, hideSelf, onDesktopEvent } from "../../lib/desktop";
 import { pickFile } from "../../lib/engine";
 import type { BridgeCapture, QuickMode, QuickResult } from "../../lib/types";
 import { startRecording, type Recording } from "../../lib/voice";
@@ -87,15 +87,8 @@ export function QuickBar() {
   );
 
   // Hide when focus moves to another app, unless the mic or a request is in flight.
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    void currentWindow().then(async (w) => {
-      off = await w?.onFocusChanged(({ payload: focused }) => {
-        if (!focused && !holding.current) void w.hide();
-      });
-    });
-    return () => off?.();
-  }, []);
+  // The first half second after it opens is ignored, so closing the tray menu cannot hide it.
+  useEffect(() => hideOnBlur("quickbar://shown", () => holding.current), []);
 
   useEffect(() => {
     if (!recording) return;
@@ -201,7 +194,16 @@ export function QuickBar() {
 
   return (
     <div className="flex h-full flex-col p-2" data-testid="quickbar">
-      <div className="flex max-h-full flex-col overflow-hidden rounded-2xl border border-line-strong bg-[#121316]/96 shadow-[0_24px_60px_rgb(0_0_0/0.55)] backdrop-blur-xl">
+      <div
+        data-tauri-drag-region
+        data-testid="quickbar-drag"
+        title="Drag to move. Double-click the edge to put it back at the top."
+        onMouseDown={dragWindow}
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget) void desktop.resetQuickbarPosition();
+        }}
+        className="flex max-h-full cursor-grab flex-col overflow-hidden rounded-2xl border border-line-strong bg-[#121316]/96 shadow-[0_24px_60px_rgb(0_0_0/0.55)] backdrop-blur-xl active:cursor-grabbing"
+      >
         <div className="flex items-center gap-1 border-b border-line px-3 pt-2.5 pb-2" role="tablist" aria-label="Quick bar mode">
           {MODES.map((m) => (
             <button
@@ -311,7 +313,7 @@ export function QuickBar() {
         {error && <div className="border-t border-line px-3 py-2 text-[12.5px] text-danger">{error}</div>}
 
         {result && (
-          <div className="min-h-0 overflow-y-auto border-t border-line px-3 py-2.5" data-testid="quick-result">
+          <div data-no-drag className="min-h-0 cursor-auto overflow-y-auto border-t border-line px-3 py-2.5" data-testid="quick-result">
             {result.mode === "task" ? (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[13px]">Task started. You can follow it in the Playground.</span>

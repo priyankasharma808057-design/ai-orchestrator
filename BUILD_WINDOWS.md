@@ -67,7 +67,7 @@ npm install
 # Engine (pytest): 365 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
 cd engine; ..\.venv\Scripts\python -m pytest -q; cd ..
 
-# UI (Vitest + jsdom): 52 tests
+# UI (Vitest + jsdom): 55 tests
 npm --prefix ui test
 npm run typecheck
 
@@ -246,8 +246,8 @@ The earlier rule "Strictly No TTS Voice Output" is replaced by the Aurora specif
 | Feature | How to use it | Notes |
 |---|---|---|
 | **Aurora HUD** | `Alt+Space` anywhere | A pill at the top of the screen that listens, then opens apps, messages contacts on WhatsApp, answers mail and calendar questions in the background, or hands real work to your Guider AI. It never takes focus from the app you are typing in. See section 16. |
-| **Quick bar** | Set **Settings → Voice & Controls → Alt+Space opens** to *Quick bar* | If another app holds Alt+Space (PowerToys Run does by default), Sutra uses `Ctrl+Alt+Space` and says so. Change it in **Settings → Desktop companions**. Ask, start a task, or read text from a screen region (the crop button) offline. |
-| **Floating companion (HUD)** | On by default, bottom-right | Shows Planning, Coding, Inspecting and Awaiting approval, worker badges and inline Allow/Deny. Switch between *Animated* and *Minimal pill*, or turn on *click-through*. Double-click opens Sutra. |
+| **Quick bar** | Set **Settings → Voice & Controls → Alt+Space opens** to *Quick bar* | If another app holds Alt+Space (PowerToys Run does by default), Sutra uses `Ctrl+Alt+Space` and says so. Change it in **Settings → Desktop companions**. Ask, start a task, or read text from a screen region (the crop button) offline. Drag it by its edge or any empty spot; it reopens where you left it. Double-click the edge to put it back at the top centre. |
+| **Floating companion (HUD)** | On by default, bottom-right | Shows Planning, Coding, Inspecting and Awaiting approval, worker badges and inline Allow/Deny. Switch between *Animated* and *Minimal pill*, or turn on *click-through*. Drag it anywhere (it stays there next time, unless that spot is now off-screen); double-click opens Sutra. |
 | **Tray** | The Sutra icon by the clock | Left-click for API health, active workers and the two-press **Panic stop**. Right-click for the menu. Closing the main window quits Sutra. |
 | **Explorer menu** | Off by default. Turn on in **Settings → Desktop companions** | Adds **Open in Sutra** to folders and folder backgrounds, and **Convert to Searchable PDF with Sutra** to PDF, PNG, JPG, TIFF and BMP files. It writes only under `HKEY_CURRENT_USER\Software\Classes` (no admin needed) and turning it off removes exactly those keys. On Windows 11 the entries are under **Show more options** (Shift+F10). |
 
@@ -284,6 +284,8 @@ The window title is **Sutra**, the tray tooltip is **Sutra — Local AI Orchestr
 | Windows OCR says it has no language pack | Add one as in section 10, or set **Settings → Documents and OCR → OCR engine** to RapidOCR |
 | `Alt+Space` does nothing | Another app has it. Sutra falls back to `Ctrl+Alt+Space`, or pick a shortcut in Settings |
 | Explorer entries don't show | On Windows 11 look under **Show more options**. Restart Explorer if needed |
+| A window shows an error card instead of the app | Something in that window crashed, often because a model or voice file isn't downloaded yet. Press **Try again**, or fetch the files in **Setup**. The rest of Sutra keeps running |
+| The quick bar or companion is off-screen after unplugging a monitor | Open it again: Sutra moves a window back to the top centre (quick bar) or bottom-right (companion) when its last spot isn't on any screen |
 
 ---
 

@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -39,6 +40,10 @@ pub struct DesktopState {
     pub hotkey_target: Mutex<Option<String>>,
     pub launch: Mutex<Vec<LaunchRequest>>,
     pub hud_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    /// Set once the quick bar or the companion has been placed. After that their position is
+    /// the user's: showing them again keeps wherever they were dragged, unless it is off-screen.
+    pub quickbar_placed: AtomicBool,
+    pub hud_placed: AtomicBool,
 }
 
 struct Overlay {
@@ -95,11 +100,57 @@ fn place_hud(app: &AppHandle) {
     let _ = hud.set_position(PhysicalPosition::new(x, y));
 }
 
+/// True when at least a 48 px square of the window's top-left area sits on some monitor's work
+/// area, so the user can still see and grab it. A monitor unplugged since the last drag fails this.
+fn on_screen(app: &AppHandle, win: &WebviewWindow) -> bool {
+    let (Ok(pos), Ok(monitors)) = (win.outer_position(), app.available_monitors()) else { return false };
+    let grab = (48.0 * win.scale_factor().unwrap_or(1.0)) as i32;
+    monitors.iter().any(|m| {
+        let a = m.work_area();
+        let (left, top) = (a.position.x, a.position.y);
+        let (right, bottom) = (left + a.size.width as i32, top + a.size.height as i32);
+        pos.x + grab > left && pos.x < right - grab / 2 && pos.y >= top - grab / 2 && pos.y + grab < bottom
+    })
+}
+
+/// Brings the main window to the front and keeps it there.
+///
+/// Windows refuses to give the foreground to a process that is not already in front, and the
+/// tray menu (or the tray panel being hidden) hands activation back to the previous app a moment
+/// later, which used to bury the window about a second after "Open Sutra". So the tray panel and
+/// quick bar are hidden first, and the window is pinned on top briefly while it takes focus.
+/// The main window is never hidden on focus loss: only Close ends it, and minimize keeps it.
 pub fn show_main(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.unminimize();
-        let _ = main.show();
+    for label in [TRAY, QUICKBAR] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+    let Some(main) = app.get_webview_window("main") else { return };
+    let _ = main.unminimize();
+    let _ = main.show();
+    let _ = main.set_always_on_top(true);
+    let _ = main.set_focus();
+    let main = main.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
         let _ = main.set_focus();
+        let _ = main.set_always_on_top(false);
+    });
+}
+
+/// Puts the quick bar at the top centre of the monitor under the mouse.
+fn center_quickbar(app: &AppHandle, bar: &WebviewWindow) {
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let (Some(m), Ok(size)) = (monitor, bar.outer_size()) {
+        let area = m.work_area();
+        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
+        let y = area.position.y + (area.size.height as f64 * 0.18) as i32;
+        let _ = bar.set_position(PhysicalPosition::new(x, y));
     }
 }
 
@@ -115,20 +166,23 @@ pub fn toggle_quickbar(app: &AppHandle) {
 
 pub fn show_quickbar(app: &AppHandle) {
     let Some(bar) = app.get_webview_window(QUICKBAR) else { return };
-    let monitor = app
-        .cursor_position()
-        .ok()
-        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten());
-    if let (Some(m), Ok(size)) = (monitor, bar.outer_size()) {
-        let area = m.work_area();
-        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
-        let y = area.position.y + (area.size.height as f64 * 0.18) as i32;
-        let _ = bar.set_position(PhysicalPosition::new(x, y));
+    let state = app.state::<DesktopState>();
+    // Top centre the first time (or when its last spot is off-screen); after that, where the user left it.
+    if !state.quickbar_placed.swap(true, Ordering::SeqCst) || !on_screen(app, &bar) {
+        center_quickbar(app, &bar);
     }
     let _ = bar.show();
     let _ = bar.set_focus();
     let _ = bar.emit("quickbar://shown", ());
+}
+
+/// Double-clicking the quick bar's edge puts it back at the top centre.
+#[tauri::command]
+pub fn desktop_reset_quickbar_position(app: AppHandle) {
+    if let Some(bar) = app.get_webview_window(QUICKBAR) {
+        center_quickbar(&app, &bar);
+        app.state::<DesktopState>().quickbar_placed.store(true, Ordering::SeqCst);
+    }
 }
 
 fn toggle_tray_popover(app: &AppHandle, icon: Rect) {
@@ -160,7 +214,10 @@ fn toggle_tray_popover(app: &AppHandle, icon: Rect) {
 pub fn set_hud_visible(app: &AppHandle, visible: bool) {
     if let Some(hud) = app.get_webview_window(HUD) {
         if visible {
-            place_hud(app);
+            let placed = app.state::<DesktopState>().hud_placed.swap(true, Ordering::SeqCst);
+            if !placed || !on_screen(app, &hud) {
+                place_hud(app);
+            }
             let _ = hud.show();
         } else {
             let _ = hud.hide();

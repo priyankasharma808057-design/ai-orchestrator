@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, ShieldAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { currentWindow, desktop } from "../../lib/desktop";
+import { currentWindow, desktop, dragWindow } from "../../lib/desktop";
 import type { Approval, DesktopTask } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { cx } from "../ui";
@@ -126,7 +126,10 @@ export function FloatingHUD() {
       <div className="flex h-full items-end justify-end p-2" data-testid="hud-pill">
         <motion.div
           layout
+          data-tauri-drag-region
+          onMouseDown={dragWindow}
           onDoubleClick={() => void desktop.showMain()}
+          title="Drag to move. Double-click to open Sutra."
           className={cx(
             "flex max-w-full items-center gap-2 rounded-full border border-line-strong bg-[#121316]/92 py-1.5 pl-3 shadow-[0_8px_30px_rgb(0_0_0/0.45)] backdrop-blur-xl",
             approval ? "pr-1.5" : "pr-3.5",
@@ -146,10 +149,13 @@ export function FloatingHUD() {
     <div className="flex h-full items-end justify-end p-2" data-testid="hud-animated">
       <motion.div
         layout
-        onDoubleClick={() => void desktop.showMain()}
+        data-tauri-drag-region
+          onMouseDown={dragWindow}
+          onDoubleClick={() => void desktop.showMain()}
+          title="Drag to move. Double-click to open Sutra."
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: phase === "idle" ? 0.7 : 1, y: 0 }}
-        className="w-full rounded-2xl border border-line-strong bg-[#121316]/92 p-3 shadow-[0_12px_40px_rgb(0_0_0/0.5)] backdrop-blur-xl"
+        className="w-full cursor-grab rounded-2xl border border-line-strong bg-[#121316]/92 p-3 shadow-[0_12px_40px_rgb(0_0_0/0.5)] backdrop-blur-xl"
       >
         <div className="flex items-center gap-3">
           <ThreadMark phase={phase} />

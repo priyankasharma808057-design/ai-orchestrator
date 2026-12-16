@@ -134,6 +134,15 @@ pre,
   --chart-grid: #e8eaef;
 }
 
+/* A solid dark floor for the main window, so it is never see-through or blank while the app loads
+   or if a part of it fails. Matches the shell's window background (tauri.conf.json). Light theme
+   and the transparent companion windows keep their own backgrounds. */
+html:not(.overlay-window):not([data-theme="light"]),
+html:not(.overlay-window):not([data-theme="light"]) body,
+html:not(.overlay-window):not([data-theme="light"]) #root {
+  background-color: #0b0f17;
+}
+
 /* Companion windows (floating companion, quick bar, tray panel, capture) are transparent. */
 html.overlay-window,
 html.overlay-window body {

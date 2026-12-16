@@ -1,7 +1,7 @@
 import { Command, ExternalLink, Loader2, OctagonX, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { currentWindow, desktop, onDesktopEvent } from "../../lib/desktop";
+import { currentWindow, desktop, hideOnBlur, onDesktopEvent } from "../../lib/desktop";
 import type { DesktopStatus } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx } from "../ui";
@@ -81,21 +81,12 @@ export function TrayPanel() {
   useEffect(() => onDesktopEvent<{ ok: boolean; detail: string }>("panic://result", (r) =>
     setNotice(r.ok ? "Everything is stopped. Paid calls are paused." : r.detail)), []);
 
-  // Clicking anywhere else closes the panel, like other tray popovers.
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    void currentWindow().then(async (w) => {
-      off = await w?.onFocusChanged(({ payload: focused }) => {
-        if (!focused) void w.hide();
-      });
-    });
-    return () => off?.();
-  }, []);
+  // Clicking anywhere else closes the panel, like other tray popovers. The first half second
+  // after it opens is ignored, because Windows moves focus around while the tray click settles.
+  useEffect(() => hideOnBlur("tray://shown", () => false), []);
 
-  const open = () => {
-    void desktop.showMain();
-    void currentWindow().then((w) => w?.hide());
-  };
+  // The shell hides this panel itself before bringing the main window forward.
+  const open = () => void desktop.showMain();
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden rounded-2xl border border-line-strong bg-[#121316]/95 p-3.5 backdrop-blur-xl" data-testid="tray-panel">

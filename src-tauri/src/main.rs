@@ -97,6 +97,7 @@ fn main() {
             desktop::desktop_capture_region,
             desktop::desktop_cancel_capture,
             desktop::desktop_set_hotkey_target,
+            desktop::desktop_reset_quickbar_position,
             aurora::aurora_show,
             aurora::aurora_hide,
             aurora::aurora_resize,
@@ -130,6 +131,8 @@ fn main() {
             if window.label() == "main" {
                 match event {
                     WindowEvent::CloseRequested { .. } => window.app_handle().exit(0),
+                    // Losing focus never hides the main window: the user closes or minimizes it.
+                    WindowEvent::Focused(_) => {}
                     // Minimized: give the shell's idle pages back to Windows.
                     WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
                         resource_governor::trim_working_set()

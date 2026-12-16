@@ -39,6 +39,7 @@ export const desktop = {
     call<string>("desktop_capture_region", { x, y, width, height }, ""),
   cancelCapture: () => call("desktop_cancel_capture", undefined, undefined),
   setHotkeyTarget: (target: "aurora" | "quickbar") => call<string>("desktop_set_hotkey_target", { target }, target),
+  resetQuickbarPosition: () => call("desktop_reset_quickbar_position", undefined, undefined),
 };
 
 /** The Aurora HUD pill. Every call is a no-op outside the desktop shell. */
@@ -79,4 +80,56 @@ export async function currentWindow() {
 export async function hideSelf(): Promise<void> {
   const w = await currentWindow();
   await w?.hide();
+}
+
+/** Controls a mouse-down inside a drag handle must leave alone, so typing and clicking still work. */
+const NO_DRAG = "input, textarea, select, button, a, label, [role=button], [role=tab], [role=option], [role=slider], [contenteditable=true], [data-no-drag]";
+
+/**
+ * Drags a frameless window from anywhere on its handle except its controls. Pair it with
+ * data-tauri-drag-region on the handle itself: Tauri only honours that attribute on the exact
+ * element pressed, so this covers the handle's plain children (labels, icons, padding).
+ */
+export function dragWindow(e: { button: number; detail: number; target: EventTarget | null }): void {
+  if (e.button !== 0 || e.detail > 1) return; // a double-click is not a drag
+  const el = e.target instanceof Element ? e.target : null;
+  if (!el || el.closest(NO_DRAG)) return;
+  if (el.hasAttribute("data-tauri-drag-region")) return; // Tauri's own handler starts this one
+  void currentWindow().then((w) => w?.startDragging());
+}
+
+/** Focus loss within this long of being shown is Windows settling (the tray menu closing), not the user leaving. */
+export const BLUR_GRACE_MS = 500;
+
+/**
+ * Hides a popup window when focus moves to another app, except while `holding()` is true
+ * (mic or a request in flight) and during the first BLUR_GRACE_MS after `shownEvent`.
+ * A focus loss inside that grace period takes focus back, so the popup stays usable.
+ */
+export function hideOnBlur(shownEvent: string, holding: () => boolean, now: () => number = Date.now): () => void {
+  let shownAt = now();
+  let disposed = false;
+  let off: (() => void) | undefined;
+  const stopShown = onDesktopEvent(shownEvent, () => {
+    shownAt = now();
+  });
+  void currentWindow().then(async (w) => {
+    if (!w || disposed) return;
+    const unlisten = await w.onFocusChanged(({ payload: focused }) => {
+      if (focused || holding()) return;
+      const since = now() - shownAt;
+      if (since < BLUR_GRACE_MS) {
+        setTimeout(() => void w.setFocus(), Math.max(30, BLUR_GRACE_MS - since));
+        return;
+      }
+      void w.hide();
+    });
+    if (disposed) unlisten();
+    else off = unlisten;
+  });
+  return () => {
+    disposed = true;
+    stopShown();
+    off?.();
+  };
 }
