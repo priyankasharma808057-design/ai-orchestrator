@@ -1,21 +1,22 @@
 """App-wide configuration constants.
 
 MANIFEST_URL is the link to the dependency manifest (manifest.json) that the first-run
-screen's "Install Dependencies" button reads. Paste a Google Drive share link or direct
-download link for the file here, for example
-    MANIFEST_URL = "https://drive.google.com/file/d/<file id>/view?usp=sharing"
-Share the file as "Anyone with the link". Drive share links are turned into direct
-download links automatically (core/dependencies.py, drive_direct_url).
+screen's "Install Dependencies" button reads. It is a Google Drive download link; the file
+must be shared as "Anyone with the link". Drive links are turned into direct download links
+automatically (core/dependencies.py, drive_direct_url).
 
-Left empty, the app does not crash: Install Dependencies falls back to Sutra's built-in
-download sources. For a test build, the SUTRA_MANIFEST_URL environment variable
-overrides this value without editing the file.
+The SUTRA_MANIFEST_URL environment variable overrides it, for a test build, without editing
+this file. Set to an empty string, the app does not crash: Install Dependencies falls back
+to Sutra's built-in download sources.
 """
 from __future__ import annotations
 
 import os
 
-MANIFEST_URL = ""
+MANIFEST_URL = os.getenv(
+    "SUTRA_MANIFEST_URL",
+    "https://drive.google.com/uc?export=download&id=1WdgeECLOJQfwccyXBODCTAarqI7x2SOw",
+)
 
 
 def manifest_url() -> str:

@@ -1,6 +1,7 @@
 """First-run dependency installer: manifest parsing, Drive links, verified install, fallback, API."""
 import asyncio
 import hashlib
+import importlib
 import io
 import json
 import zipfile
@@ -83,11 +84,32 @@ def full_manifest(tmp_path, hub: FakeHub) -> dict:
 
 # -- manifest -----------------------------------------------------------------
 
-def test_manifest_url_is_empty_by_default(monkeypatch):
+SHIPPED_MANIFEST = "https://drive.google.com/uc?export=download&id=1WdgeECLOJQfwccyXBODCTAarqI7x2SOw"
+
+
+@pytest.fixture(autouse=True)
+def _no_shipped_manifest(monkeypatch):
+    """Tests never reach the real Drive manifest: each one sets its own link or none."""
+    monkeypatch.setattr(app_config, "MANIFEST_URL", "")
+
+
+def test_manifest_url_default_and_override(monkeypatch):
     monkeypatch.delenv("SUTRA_MANIFEST_URL", raising=False)
-    assert app_config.MANIFEST_URL == "" and app_config.manifest_url() == ""
-    monkeypatch.setenv("SUTRA_MANIFEST_URL", " https://x.test/m.json ")
-    assert app_config.manifest_url() == "https://x.test/m.json"
+    fresh = importlib.reload(app_config)
+    try:
+        assert fresh.MANIFEST_URL == SHIPPED_MANIFEST and fresh.manifest_url() == SHIPPED_MANIFEST
+        assert deps.drive_direct_url(SHIPPED_MANIFEST) == (
+            "https://drive.usercontent.google.com/download?id=1WdgeECLOJQfwccyXBODCTAarqI7x2SOw&export=download&confirm=t"
+        )
+        monkeypatch.setenv("SUTRA_MANIFEST_URL", " https://x.test/m.json ")
+        assert fresh.manifest_url() == "https://x.test/m.json"
+        monkeypatch.setenv("SUTRA_MANIFEST_URL", "")
+        fresh = importlib.reload(app_config)
+        assert fresh.MANIFEST_URL == "" and fresh.manifest_url() == ""  # empty: built-in sources, no crash
+    finally:
+        monkeypatch.delenv("SUTRA_MANIFEST_URL", raising=False)
+        importlib.reload(app_config)
+        monkeypatch.setattr(app_config, "MANIFEST_URL", "")
 
 
 def test_drive_share_links_become_direct_downloads():

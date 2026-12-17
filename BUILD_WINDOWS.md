@@ -331,13 +331,16 @@ Add contacts in **Settings → Contacts** (by hand or from a `.vcf` export).
 
 ## 17. Install Dependencies and the manifest.json
 
-**Where to put the link.** Paste the Google Drive link to your `manifest.json` into `engine/core/app_config.py`:
+**Where the link lives.** `MANIFEST_URL` in `engine/core/app_config.py`. It is set to your Google Drive manifest:
 
 ```python
-MANIFEST_URL = "https://drive.google.com/file/d/<file id>/view?usp=sharing"
+MANIFEST_URL = os.getenv(
+    "SUTRA_MANIFEST_URL",
+    "https://drive.google.com/uc?export=download&id=1WdgeECLOJQfwccyXBODCTAarqI7x2SOw",
+)
 ```
 
-Share the file as **Anyone with the link**. A normal share link is fine; Sutra turns it into a direct download. You can also set the environment variable `SUTRA_MANIFEST_URL`, which wins over the file. While `MANIFEST_URL` is empty, Install Dependencies uses the built-in download links instead and nothing breaks.
+The file must stay shared as **Anyone with the link**; Sutra turns Drive links into direct downloads. Setting the environment variable `SUTRA_MANIFEST_URL` overrides it without editing the file, and setting it to an empty string makes Install Dependencies use the built-in download links instead.
 
 **The manifest.** Version 1, a list of files. Each one names its kind, the file name to save, an `https://` link (Drive links work), its SHA-256 and, optionally, its size in bytes:
 
