@@ -1,55 +1,48 @@
-import { KeyRound, Loader2, Plus, Power, RefreshCw, Trash2, Wrench } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AudioLines,
+  Bot,
+  Brain,
+  HardDrive,
+  KeyRound,
+  Loader2,
+  Mic,
+  Monitor,
+  Palette,
+  Plug,
+  Plus,
+  Power,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { Budgets, ProviderInfo, Settings, Slot, SlotStatus, SlotTier, WorkersState } from "../../lib/types";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx } from "../ui";
+import {
+  ConnectorsSection,
+  ContactsSection,
+  GuiderSection,
+  MemorySection,
+  PerformanceSection,
+  VoiceControlsSection,
+  WakeWordSection,
+} from "../Aurora/AuroraSettings";
+import { BridgeSection, CompanionSection, OcrSection, QuickBarSection, VoiceInputSection } from "../Desktop/DesktopSettings";
+import { Field, inputCls, Row, Section, Toggle } from "./controls";
+import { AppearanceSection, DependenciesSection, EngineSection, SpeechSection } from "./sections";
+
+export { Field, inputCls, Row, Section, Toggle } from "./controls";
 
 const TIERS: { id: SlotTier; label: string; hint: string }[] = [
   { id: "frontier", label: "Frontier", hint: "architecture, security, multi-file refactors" },
   { id: "fast", label: "Fast", hint: "UI edits, boilerplate, file operations" },
   { id: "local", label: "Local", hint: "free, on this PC (Ollama)" },
 ];
-
-export const inputCls =
-  "h-8 w-full rounded-lg border border-line bg-raised px-2 text-[13px] outline-none focus:border-accent disabled:opacity-50";
-
-export function Section({ title, body, children }: { title: string; body?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="rounded-xl border border-line bg-card">
-      <div className="border-b border-line px-4 py-3">
-        <h2 className="text-[13.5px] font-semibold">{title}</h2>
-        {body && <p className="mt-0.5 text-[12px] text-muted">{body}</p>}
-      </div>
-      <div className="space-y-3 p-4">{children}</div>
-    </section>
-  );
-}
-
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
-  return (
-    <label className="block">
-      <span className="text-[11.5px] font-medium text-muted">{label}</span>
-      <div className="mt-1">{children}</div>
-      {hint && <span className="mt-0.5 block text-[11px] text-faint">{hint}</span>}
-    </label>
-  );
-}
-
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={cx("relative h-5 w-9 rounded-full transition-colors", checked ? "bg-accent" : "bg-line-strong")}
-    >
-      <span className={cx("absolute top-0.5 size-4 rounded-full bg-white transition-all", checked ? "left-[18px]" : "left-0.5")} />
-    </button>
-  );
-}
 
 /** A secret name derived from the slot: OPENAI_KEY_1, OPENAI_KEY_2, ... */
 export function nextKeyName(provider: string, taken: string[]): string {
@@ -110,7 +103,7 @@ function SlotEditor({
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-accent/30 bg-raised/40 p-3">
+    <div className="space-y-3 rounded-lg border border-accent/30 bg-raised/40 p-3 overflow-hidden">
       <div className="grid grid-cols-2 gap-3">
         <Field label="Provider">
           <select
@@ -132,7 +125,7 @@ function SlotEditor({
             className={inputCls}
             list="model-suggestions"
             value={slot.model ?? ""}
-            placeholder={slot.provider === "anthropic" ? "claude-…" : slot.provider === "ollama" ? "qwen2.5-coder:7b" : "model name"}
+            placeholder={slot.provider === "anthropic" ? "claude-…" : slot.provider === "ollama" ? "an installed Ollama model" : "model name"}
             onChange={(e) => setSlot((s) => ({ ...s, model: e.target.value }))}
           />
           <datalist id="model-suggestions">
@@ -430,87 +423,6 @@ function BudgetsSection({ state, reload }: { state: WorkersState; reload: () => 
   );
 }
 
-function LocalAiSection({ onRepair }: { onRepair: () => void }) {
-  const { client, settings, setSettings, llm } = useEngine();
-  const [status, setStatus] = useState(llm);
-  const [result, setResult] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    client.llm().then(setStatus).catch(() => {});
-  }, [client, llm]);
-
-  const update = async (patch: Partial<Settings>) => setSettings(await client.updateSettings(patch));
-
-  const test = async () => {
-    setBusy(true);
-    setResult(null);
-    try {
-      const r = await client.testLlm();
-      setResult(`Answered in ${r.usage.latency_ms} ms: ${JSON.stringify(r.reply)}`);
-      setStatus(r.status);
-    } catch (e) {
-      setResult(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Section title="Local Watchdog AI" body="A small model on this PC reads logs and diffs so paid models get a short report. It starts only when needed and unloads after a short idle time.">
-      <div className="flex items-center gap-2 text-[12.5px]">
-        <span className={cx("size-2 rounded-full", status?.running ? "bg-ok" : status?.available ? "bg-faint" : "bg-warn")} />
-        {status?.running
-          ? `Running (pid ${status.pid}, ${status.plan?.threads} threads, ${status.plan?.gpu_layers} GPU layers)`
-          : status?.available
-            ? "Ready, not loaded"
-            : status?.reason ?? "Checking…"}
-        <div className="ml-auto flex gap-1">
-          <Button variant="ghost" onClick={test} disabled={busy || !status?.available}>
-            {busy && <Loader2 className="size-4 animate-spin" />} Test
-          </Button>
-          <Button variant="ghost" disabled={!status?.running} onClick={async () => setStatus(await client.unloadLlm())}>
-            Unload now
-          </Button>
-          <Button variant="ghost" onClick={onRepair}>
-            <Wrench className="size-4" /> Verify and repair
-          </Button>
-        </div>
-      </div>
-      {result && <div className="rounded-lg bg-raised px-3 py-2 font-mono text-[11.5px] break-words text-muted">{result}</div>}
-      {settings && (
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Context size" hint="2048 default, 4096 max">
-            <select className={inputCls} value={settings.llm_ctx_size} onChange={(e) => update({ llm_ctx_size: Number(e.target.value) })}>
-              {[1024, 2048, 3072, 4096].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Unload after idle (s)" hint="15 to 30">
-            <input
-              className={inputCls}
-              type="number"
-              min={15}
-              max={30}
-              defaultValue={settings.llm_cooldown_seconds}
-              onBlur={(e) => update({ llm_cooldown_seconds: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="GPU layers" hint="blank = sized from free VRAM">
-            <input
-              className={inputCls}
-              type="number"
-              min={0}
-              defaultValue={settings.llm_gpu_layers ?? ""}
-              onBlur={(e) => update({ llm_gpu_layers: e.target.value === "" ? null : Number(e.target.value) })}
-            />
-          </Field>
-        </div>
-      )}
-    </Section>
-  );
-}
-
 function GeneralSection() {
   const { client, settings, setSettings } = useEngine();
   if (!settings) return null;
@@ -550,20 +462,45 @@ function GeneralSection() {
   );
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+type CategoryId = "appearance" | "engine" | "voice" | "wake" | "deps" | "workers" | "connectors" | "memory" | "desktop" | "general";
+
+export const CATEGORIES: { id: CategoryId; label: string; body: string; icon: LucideIcon; group: "main" | "more" }[] = [
+  { id: "appearance", label: "Appearance", body: "Theme, accent colour, font size, density and animations.", icon: Palette, group: "main" },
+  { id: "engine", label: "Sutra AI Engine", body: "The Sutra AI model profile and how it answers.", icon: Sparkles, group: "main" },
+  { id: "voice", label: "Voice & Speech", body: "Voice input, spoken replies, speech speed and devices.", icon: Mic, group: "main" },
+  { id: "wake", label: "Wake Word", body: "Start Sutra AI hands-free by saying its wake word.", icon: AudioLines, group: "main" },
+  { id: "deps", label: "Dependencies & Storage", body: "Installed components, where they are stored, and repairs.", icon: HardDrive, group: "main" },
+  { id: "workers", label: "Guide & Workers", body: "Cloud models, API keys, the Guide and spending caps.", icon: Bot, group: "more" },
+  { id: "connectors", label: "Connectors", body: "Google services and MCP tool servers.", icon: Plug, group: "more" },
+  { id: "memory", label: "Memory & Contacts", body: "What Sutra AI remembers and who it can message.", icon: Brain, group: "more" },
+  { id: "desktop", label: "Desktop", body: "Companion windows, the quick bar, the browser bridge and OCR.", icon: Monitor, group: "more" },
+  { id: "general", label: "General", body: "Deletes, currency and command limits.", icon: SlidersHorizontal, group: "more" },
+];
+
+function NavButton({ c, active, onSelect }: { c: (typeof CATEGORIES)[number]; active: boolean; onSelect: () => void }) {
+  const Icon = c.icon;
   return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <div className="text-[13px]">{label}</div>
-        {hint && <div className="text-[11.5px] text-faint">{hint}</div>}
-      </div>
-      {children}
-    </div>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      aria-controls="settings-panel"
+      onClick={onSelect}
+      className={cx(
+        "relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors",
+        active ? "bg-accent/10 text-fg" : "text-muted hover:bg-white/[0.04] hover:text-fg",
+      )}
+    >
+      {active && <motion.span layoutId="settings-active" className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-accent" />}
+      <Icon className={cx("size-4 shrink-0", active ? "text-accent" : "text-faint")} />
+      <span className="truncate">{c.label}</span>
+    </button>
   );
 }
 
-export function SettingsPage({ onRepair, extra }: { onRepair: () => void; extra?: ReactNode }) {
+export function SettingsPage({ onRepair, initial = "appearance" }: { onRepair: () => void; initial?: CategoryId }) {
   const { client, subscribe } = useEngine();
+  const [active, setActive] = useState<CategoryId>(initial);
   const [state, setState] = useState<WorkersState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -583,30 +520,92 @@ export function SettingsPage({ onRepair, extra }: { onRepair: () => void; extra?
     });
   }, [reload, subscribe]);
 
+  const current = CATEGORIES.find((c) => c.id === active) ?? CATEGORIES[0];
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-3xl space-y-4 p-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-[18px] font-semibold">Settings</h1>
-          <Button variant="ghost" onClick={reload}>
-            <RefreshCw className="size-4" /> Refresh
-          </Button>
-        </div>
-        {error && <div className="rounded-lg bg-danger/10 px-3 py-2 text-[12.5px] text-danger">{error}</div>}
-        {state ? (
-          <>
-            <WorkersSection state={state} reload={reload} />
-            <GuidesSection state={state} reload={reload} />
-            <BudgetsSection state={state} reload={reload} />
-          </>
-        ) : (
-          <div className="flex items-center gap-2 text-[13px] text-muted">
-            <Loader2 className="size-4 animate-spin" /> Loading…
-          </div>
-        )}
-        <LocalAiSection onRepair={onRepair} />
-        <GeneralSection />
-        {extra}
+    <div className="flex h-full min-h-0" data-testid="settings">
+      <nav className="flex w-60 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-3 py-5" role="tablist" aria-orientation="vertical" aria-label="Settings categories">
+        <h1 className="mb-3 px-2.5 text-[16px] font-semibold">Settings</h1>
+        {CATEGORIES.filter((c) => c.group === "main").map((c) => (
+          <NavButton key={c.id} c={c} active={c.id === active} onSelect={() => setActive(c.id)} />
+        ))}
+        <div className="mx-2.5 my-2.5 h-px bg-line" />
+        {CATEGORIES.filter((c) => c.group === "more").map((c) => (
+          <NavButton key={c.id} c={c} active={c.id === active} onSelect={() => setActive(c.id)} />
+        ))}
+      </nav>
+      <div className="min-w-0 flex-1 overflow-y-auto" id="settings-panel" role="tabpanel" aria-label={current.label}>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={current.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className="mx-auto max-w-2xl space-y-4 px-8 py-6"
+          >
+            <header className="pb-1">
+              <h2 className="text-[17px] font-semibold">{current.label}</h2>
+              <p className="mt-0.5 text-[12.5px] text-muted">{current.body}</p>
+            </header>
+            {current.id === "appearance" && <AppearanceSection />}
+            {current.id === "engine" && (
+              <>
+                <PerformanceSection />
+                <EngineSection />
+              </>
+            )}
+            {current.id === "voice" && (
+              <>
+                <VoiceInputSection />
+                <VoiceControlsSection />
+                <SpeechSection />
+              </>
+            )}
+            {current.id === "wake" && <WakeWordSection />}
+            {current.id === "deps" && <DependenciesSection onAdvanced={onRepair} />}
+            {current.id === "workers" && (
+              <>
+                <div className="flex justify-end">
+                  <Button variant="ghost" onClick={reload}>
+                    <RefreshCw className="size-4" /> Refresh
+                  </Button>
+                </div>
+                {error && <div className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">{error}</div>}
+                {state ? (
+                  <>
+                    <WorkersSection state={state} reload={reload} />
+                    <GuidesSection state={state} reload={reload} />
+                    <BudgetsSection state={state} reload={reload} />
+                  </>
+                ) : (
+                  !error && (
+                    <div className="flex items-center gap-2 text-[13px] text-muted">
+                      <Loader2 className="size-4 animate-spin" /> Loading…
+                    </div>
+                  )
+                )}
+                <GuiderSection />
+              </>
+            )}
+            {current.id === "connectors" && <ConnectorsSection />}
+            {current.id === "memory" && (
+              <>
+                <MemorySection />
+                <ContactsSection />
+              </>
+            )}
+            {current.id === "desktop" && (
+              <>
+                <CompanionSection />
+                <QuickBarSection />
+                <BridgeSection />
+                <OcrSection />
+              </>
+            )}
+            {current.id === "general" && <GeneralSection />}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

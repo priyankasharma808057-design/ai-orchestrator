@@ -141,7 +141,7 @@ export function CodePanel() {
           </Button>
         </div>
         {audit && (
-          <div className="rounded-lg border border-line p-2.5">
+          <div className="rounded-lg border border-line p-2.5 overflow-hidden">
             <div className="flex items-baseline gap-2">
               <span
                 className={cx(
@@ -185,7 +185,7 @@ export function CodePanel() {
         ) : commits.length === 0 ? (
           <p className="text-muted">Sutra saves a snapshot before the first AI edit and after every step.</p>
         ) : (
-          <ul className="divide-y divide-line rounded-lg border border-line">
+          <ul className="divide-y divide-line rounded-lg border border-line overflow-hidden">
             {commits.map((c, i) => (
               <li key={c.commit} className="flex items-center gap-2 px-2.5 py-2">
                 <GitCommitHorizontal className={cx("size-4 shrink-0", c.by_sutra ? "text-accent" : "text-faint")} />

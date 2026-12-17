@@ -5,8 +5,8 @@
   --color-canvas: #08090b;
   --color-card: rgb(19 21 26 / 0.78);
   --color-raised: rgb(30 33 40 / 0.72);
-  --color-line: rgb(255 255 255 / 0.07);
-  --color-line-strong: rgb(255 255 255 / 0.13);
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.12);
   --color-fg: #ecebe8;
   --color-muted: #9a9890;
   --color-faint: #64625c;
@@ -81,11 +81,22 @@ pre,
   scrollbar-color: var(--color-line-strong) transparent;
 }
 
-/* Glass panels: every card-coloured surface blurs what sits behind it. */
+/* Glass panels: every card-coloured surface blurs what sits behind it. The background stops at
+   the 1px hairline border, so the rounded edge stays clean. */
 .bg-card,
 .bg-raised {
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
+  background-clip: padding-box;
+}
+/* A blurred surface inside another one is drawn as a square in WebView2, which showed as a boxy
+   line along the top of rounded cards. Only the outer surface blurs. */
+.bg-card .bg-card,
+.bg-card .bg-raised,
+.bg-raised .bg-raised,
+.bg-raised .bg-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 :root[data-theme="light"] .bg-card,
 :root[data-theme="light"] .bg-raised {
@@ -147,4 +158,34 @@ html:not(.overlay-window):not([data-theme="light"]) #root {
 html.overlay-window,
 html.overlay-window body {
   background: transparent;
+}
+
+/* Appearance settings (components/Shell/Appearance.tsx sets these on <html>). */
+#root {
+  zoom: var(--ui-zoom, 1);
+}
+/* UI density scales every Tailwind spacing step. */
+:root[data-density="compact"] {
+  --spacing: 0.2rem;
+}
+:root[data-density="spacious"] {
+  --spacing: 0.29rem;
+}
+/* Animations: "reduced" keeps short fades, "off" stops all motion. Spinners keep turning so a
+   busy state is still visible. */
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 80ms !important;
+}
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-motion] .animate-spin {
+  animation: spin 1s linear infinite !important;
 }

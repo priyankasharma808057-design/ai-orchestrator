@@ -132,7 +132,7 @@ export function DesktopSync({ onOpenPlayground }: { onOpenPlayground: () => void
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
-            className="pointer-events-auto flex items-start gap-2 rounded-xl border border-line-strong bg-[#121316]/95 px-3 py-2.5 text-[12.5px] shadow-xl backdrop-blur"
+            className="pointer-events-auto flex items-start gap-2 rounded-xl border border-line bg-[#121316]/95 px-3 py-2.5 text-[12.5px] shadow-xl backdrop-blur overflow-hidden"
           >
             <span className={n.tone === "danger" ? "mt-1 size-2 shrink-0 rounded-full bg-danger" : n.tone === "ok" ? "mt-1 size-2 shrink-0 rounded-full bg-ok" : "mt-1 size-2 shrink-0 rounded-full bg-accent"} />
             <span className="flex-1">{n.text}</span>

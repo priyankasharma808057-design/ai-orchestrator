@@ -215,7 +215,7 @@ describe("Model Arena", () => {
       id: "r1",
       prompt: "Say hi",
       results: [
-        { slot: "local", label: "Qwen3-4B on this PC", ok: true, text: "Hi from local", latency_ms: 900, cost_usd: 0, input_tokens: 5, output_tokens: 4 },
+        { slot: "local", label: "Sutra AI Core", ok: true, text: "Hi from local", latency_ms: 900, cost_usd: 0, input_tokens: 5, output_tokens: 4 },
         { slot: "groq", label: "Groq", ok: true, text: "Hello from Groq", latency_ms: 300, cost_usd: 0.0001, input_tokens: 5, output_tokens: 4 },
       ],
     };

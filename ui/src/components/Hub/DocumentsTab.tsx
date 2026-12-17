@@ -145,7 +145,7 @@ export function DocumentsTab() {
                 <option value="">Plain text only (no AI)</option>
                 {(s?.formats ?? Object.keys(FORMAT_LABEL)).map((f) => (
                   <option key={f} value={f}>
-                    {FORMAT_LABEL[f] ?? f} (local model)
+                    {FORMAT_LABEL[f] ?? f} (Sutra AI Core)
                   </option>
                 ))}
               </select>
@@ -218,7 +218,7 @@ export function DocumentsTab() {
           </div>
         ) : (
           <p className="text-[12.5px] text-muted">
-            Text PDFs are read directly. Scans go through Windows OCR or RapidOCR on this PC, and the local Qwen3-4B can turn the text into tables or fields. You can also right-click a PDF in Explorer and choose Convert to Searchable PDF with Sutra.
+            Text PDFs are read directly. Scans go through Windows OCR or RapidOCR on this PC, and Sutra AI Core can turn the text into tables or fields. You can also right-click a PDF in Explorer and choose Convert to Searchable PDF with Sutra.
           </p>
         )}
       </Card>

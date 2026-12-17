@@ -26,6 +26,14 @@ async function call<T>(cmd: string, args: Record<string, unknown> | undefined, f
 
 export const desktop = {
   showMain: () => call("desktop_show_main", undefined, undefined),
+  /** Exits the app cleanly. In a browser preview it closes the tab when the browser allows it. */
+  quit: async () => {
+    if (!inTauri) {
+      window.close();
+      return;
+    }
+    await invoke("desktop_quit");
+  },
   showQuickbar: () => call("desktop_show_quickbar", undefined, undefined),
   setHudVisible: (visible: boolean) => call("desktop_set_hud_visible", { visible }, undefined),
   setHotkey: (hotkey: string) => call<string>("desktop_set_hotkey", { hotkey }, hotkey),

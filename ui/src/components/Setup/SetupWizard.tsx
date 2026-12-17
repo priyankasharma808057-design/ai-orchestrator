@@ -6,7 +6,7 @@ import sutraLoader from "../../assets/sutra-loader.gif";
 import { auroraApi, type AssetsPlan } from "../../lib/aurora";
 import type { Requirement, SetupProgress, SetupState } from "../../lib/types";
 import { AssetsList } from "../Aurora/AuroraSettings";
-import { Toggle } from "../Settings/SettingsPage";
+import { Toggle } from "../Settings/controls";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx, formatBytes } from "../ui";
 
@@ -36,7 +36,7 @@ export function RequirementRow({
   const pct = percentOf(progress);
   const busy = progress && !["ok", "error", "cancelled"].includes(progress.status);
   return (
-    <li className="rounded-lg border border-line bg-raised/50 px-3 py-2.5" data-testid={`req-${req.id}`}>
+    <li className="rounded-lg border border-line bg-raised/50 px-3 py-2.5 overflow-hidden" data-testid={`req-${req.id}`}>
       <div className="flex items-center gap-2.5">
         {busy ? <Loader2 className="size-4 animate-spin text-accent-soft" /> : ICON[req.status]}
         <div className="min-w-0 flex-1">
@@ -98,7 +98,7 @@ export function SutraLoader({ active }: { active: boolean }) {
 }
 
 /**
- * The voice and model files the Aurora HUD uses: whisper, Piper and its voices, and Qwen3-4B
+ * The voice and model files the Aurora HUD uses: whisper, Piper and its voices, and Sutra AI Core
  * matched to the performance profile. Downloads resume and are checked against SHA-256.
  */
 export function AssetsStep() {
@@ -142,11 +142,11 @@ export function AssetsStep() {
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-line px-3 py-3" data-testid="assets-step">
+    <div className="space-y-2 rounded-lg border border-line px-3 py-3 overflow-hidden" data-testid="assets-step">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-medium">Voice and AI files</div>
-          <div className="text-[12px] text-muted">Speech to text, voice replies and the local model, picked for this PC.</div>
+          <div className="text-[12px] text-muted">Speech to text, voice replies and Sutra AI Core, picked for this PC.</div>
         </div>
         {plan.installing ? (
           <Button variant="danger" onClick={() => void api.cancelAssets().then(reload)}>Stop</Button>
@@ -270,7 +270,7 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
 
           {state.model_presets?.length ? (
             <label className="block text-[12.5px]">
-              <span className="text-[11.5px] text-faint">Local model (Qwen3-4B, runs only while Sutra needs it)</span>
+              <span className="text-[11.5px] text-faint">Sutra AI Core (runs only while Sutra needs it)</span>
               <select
                 aria-label="Local model"
                 value={state.model_presets?.find((p) => p.url === url)?.id ?? "custom"}
@@ -296,7 +296,7 @@ export function SetupWizard({ onClose, force = false }: { onClose: () => void; f
             </label>
           ) : null}
 
-          <details className="rounded-lg border border-line px-3 py-2 text-[12.5px]">
+          <details className="rounded-lg border border-line px-3 py-2 text-[12.5px] overflow-hidden">
             <summary className="cursor-pointer text-muted">Use your own fine-tuned GGUF</summary>
             <div className="mt-2 space-y-2">
               <label className="block">

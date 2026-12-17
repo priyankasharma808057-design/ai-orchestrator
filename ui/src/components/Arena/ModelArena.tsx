@@ -7,7 +7,7 @@ import { Card, ErrorNote, PageShell, errorText, formatTokens, useLoad, useMoney 
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, EmptyState, cx } from "../ui";
 
-const LOCAL = { id: "local", label: "Local Qwen3-4B", model: "on this PC" };
+const LOCAL = { id: "local", label: "Sutra AI Core", model: "on this PC" };
 
 function Stars({ value, onRate }: { value?: number; onRate: (n: number) => void }) {
   return (

@@ -1,25 +1,15 @@
 import { Check, Copy, Download, Loader2, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { desktop } from "../../lib/desktop";
 import { inTauri } from "../../lib/engine";
 import type { OcrStatus } from "../../lib/hub";
 import type { BridgeStatus, Settings, SlotStatus, VoiceStatus } from "../../lib/types";
-import { Field, inputCls, Section, Toggle } from "../Settings/SettingsPage";
+import { Field, inputCls, Row, Section, Toggle } from "../Settings/controls";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx } from "../ui";
 
-export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <div className="text-[13px]">{label}</div>
-        {hint && <div className="text-[11.5px] text-faint">{hint}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
+export { Row } from "../Settings/controls";
 
 export function useSave() {
   const { client, setSettings } = useEngine();
@@ -38,7 +28,7 @@ export function useSave() {
   return { save, error };
 }
 
-function CompanionSection() {
+export function CompanionSection() {
   const { settings } = useEngine();
   const { save, error } = useSave();
   const [hotkey, setHotkey] = useState<string | null>(null);
@@ -98,21 +88,45 @@ function CompanionSection() {
   );
 }
 
-function VoiceSection() {
+/** Where Ask-mode answers in the quick bar come from. */
+export function QuickBarSection() {
+  const { client, settings } = useEngine();
+  const { save, error } = useSave();
+  const [slots, setSlots] = useState<SlotStatus[]>([]);
+  useEffect(() => {
+    client.workers().then((w) => setSlots(w.slots)).catch(() => setSlots([]));
+  }, [client]);
+  if (!settings) return null;
+  return (
+    <Section title="Quick bar" body="Type a question from anywhere with the quick bar shortcut.">
+      <Row label="Quick bar answers come from" hint="Ask mode only. Task mode always uses the Guide.">
+        <select className={cx(inputCls, "w-52")} value={settings.quick_slot} onChange={(e) => void save({ quick_slot: e.target.value })} aria-label="Quick bar model">
+          <option value="">Same as the Guide</option>
+          <option value="local">Sutra AI Core on this PC (free)</option>
+          {slots.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+      {error && <p className="text-[12px] text-danger">{error}</p>}
+    </Section>
+  );
+}
+
+/** Voice input: the speech-to-text model and language. */
+export function VoiceInputSection() {
   const { client, settings, setupProgress } = useEngine();
   const { save, error } = useSave();
   const [status, setStatus] = useState<VoiceStatus | null>(null);
-  const [slots, setSlots] = useState<SlotStatus[]>([]);
   const [installing, setInstalling] = useState(false);
 
   const reload = useCallback(() => {
     client.voice().then(setStatus).catch(() => setStatus(null));
   }, [client]);
 
-  useEffect(() => {
-    reload();
-    client.workers().then((w) => setSlots(w.slots)).catch(() => setSlots([]));
-  }, [client, reload, settings?.voice_model]);
+  useEffect(reload, [reload, settings?.voice_model]);
 
   const progress = setupProgress.voice;
   useEffect(() => {
@@ -124,19 +138,8 @@ function VoiceSection() {
 
   if (!settings) return null;
   return (
-    <Section title="Quick bar and voice" body="Hold the mic button in the quick bar to dictate. Speech is turned into text on this PC by whisper.cpp.">
-      <Row label="Quick bar answers come from" hint="Ask mode only. Task mode always uses the Guide.">
-        <select className={cx(inputCls, "w-52")} value={settings.quick_slot} onChange={(e) => void save({ quick_slot: e.target.value })} aria-label="Quick bar model">
-          <option value="">Same as the Guide</option>
-          <option value="local">Local Watchdog AI (free)</option>
-          {slots.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </Row>
-      <Row label="Voice model" hint="Auto follows the performance profile: base on Lite, small on Balanced and Performance.">
+    <Section title="Voice input" body="Speech is turned into text on this PC. Nothing you say leaves it.">
+      <Row label="Speech-to-text model" hint="Auto follows the Sutra AI profile: base on Lite, small on Balanced and High Quality.">
         <select className={cx(inputCls, "w-36")} value={settings.voice_model} onChange={(e) => void save({ voice_model: e.target.value as Settings["voice_model"] })} aria-label="Voice model">
           <option value="auto">Auto (by profile)</option>
           <option value="base-q5_1">Base, compact (57 MB)</option>
@@ -155,7 +158,7 @@ function VoiceSection() {
           onBlur={(e) => e.target.value.trim() !== settings.voice_language && void save({ voice_language: e.target.value.trim() || "auto" })}
         />
       </Row>
-      <div className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2 ring-1 ring-inset ring-line">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-raised px-3 py-2">
         <span className="text-[12.5px]">
           {status?.ready ? (
             <span className="inline-flex items-center gap-1.5 text-ok">
@@ -183,7 +186,7 @@ function VoiceSection() {
   );
 }
 
-function BridgeSection() {
+export function BridgeSection() {
   const { client, settings } = useEngine();
   const { save, error } = useSave();
   const [status, setStatus] = useState<BridgeStatus | null>(null);
@@ -252,7 +255,7 @@ function BridgeSection() {
   );
 }
 
-function OcrSection() {
+export function OcrSection() {
   const { client, settings } = useEngine();
   const { save, error } = useSave();
   const [status, setStatus] = useState<OcrStatus | null>(null);
@@ -300,11 +303,11 @@ function OcrSection() {
       </Row>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Local vision model (.gguf)" hint="A file name in the models folder">
-          <input key={str("ocr_vlm_model")} className={inputCls} placeholder="e.g. Qwen2.5-VL-3B-Q4_K_M.gguf" defaultValue={str("ocr_vlm_model")}
+          <input key={str("ocr_vlm_model")} className={inputCls} placeholder="vision-model.gguf" defaultValue={str("ocr_vlm_model")}
             onBlur={(e) => e.target.value.trim() !== str("ocr_vlm_model") && void save({ ocr_vlm_model: e.target.value.trim() })} aria-label="Local vision model" />
         </Field>
         <Field label="Its projector (mmproj .gguf)" hint={status ? (status.local_vision ? "Ready" : "Not set up") : undefined}>
-          <input key={str("ocr_vlm_mmproj")} className={inputCls} placeholder="e.g. mmproj-Qwen2.5-VL-3B-f16.gguf" defaultValue={str("ocr_vlm_mmproj")}
+          <input key={str("ocr_vlm_mmproj")} className={inputCls} placeholder="vision-mmproj.gguf" defaultValue={str("ocr_vlm_mmproj")}
             onBlur={(e) => e.target.value.trim() !== str("ocr_vlm_mmproj") && void save({ ocr_vlm_mmproj: e.target.value.trim() })} aria-label="Vision projector" />
         </Field>
       </div>
@@ -317,7 +320,8 @@ export function DesktopSettings() {
   return (
     <>
       <CompanionSection />
-      <VoiceSection />
+      <QuickBarSection />
+      <VoiceInputSection />
       <BridgeSection />
       <OcrSection />
     </>

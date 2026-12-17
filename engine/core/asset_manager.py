@@ -9,12 +9,12 @@ Every file lands under the data folder (%LOCALAPPDATA%\\Sutra on Windows):
     models\\piper\\hi_IN-pratham-medium.onnx (+ .onnx.json)   default Hindi voice
     models\\piper\\en_US-ryan-medium.onnx    (+ .onnx.json)   default English voice
     models\\piper\\hi_IN-rohan-medium / hi_IN-priyamvada-medium   optional extra voices
-    models\\Qwen3-4B-<quant>.gguf           Q3_K_M (Lite), Q4_K_M (Balanced), Q4/Q5 (Performance)
+    models\\sutra-ai-<quant>.gguf           Sutra AI Core: Q3_K_M (Lite), Q4_K_M (Balanced), Q4/Q5 (Performance)
 
 Downloads resume from <file>.part with an HTTP Range request (core/downloader.py) and
 are checked against the SHA-256 that Hugging Face publishes for each LFS file before
 they are moved into place. GitHub release zips are checked by size and unpacked with
-zip-slip protection. "Skip Local LLM (Use Cloud Guider AI Only)" removes the Qwen
+zip-slip protection. "Skip Local LLM (Use Cloud Guider AI Only)" removes the Sutra AI Core
 download from the plan; the voice assets do not depend on it.
 
 While Piper or its voices are still downloading, voice replies use Windows' built-in
@@ -37,7 +37,7 @@ from core import bootstrap, downloader
 from core.config import Paths
 from core.voice import VOICE_MODELS, model_url as whisper_url
 from core.voice_output import VOICES, voice_files, voice_urls
-from core.voice_input import FEATURE_FILES, JARVIS_FILE, feature_url
+from core.voice_input import FEATURE_FILES, JARVIS_FILE, feature_url, jarvis_path
 
 log = logging.getLogger("engine.assets")
 
@@ -46,11 +46,8 @@ EXE = ".exe" if IS_WINDOWS else ""
 PIPER_REPO = "rhasspy/piper"
 PIPER_ASSET = {True: r"^piper_windows_amd64\.zip$", False: r"^piper_linux_x86_64\.tar\.gz$"}
 
-QWEN_FILES = {
-    "Q3_K_M": ("https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q3_K_M.gguf", 1980),
-    "Q4_K_M": ("https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf", 2382),
-    "Q5_K_M": ("https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q5_K_M.gguf", 2756),
-}
+MODEL_FILES = bootstrap.BUILTIN_MODELS
+QUALITY = {"Q3_K_M": "Lite", "Q4_K_M": "Balanced", "Q5_K_M": "High Quality"}
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -104,8 +101,13 @@ def piper_voices_dir(paths: Paths) -> Path:
     return paths.models / "piper"
 
 
-def qwen_url(quant: str) -> str:
-    return QWEN_FILES.get(quant, QWEN_FILES["Q4_K_M"])[0]
+def default_model_url(quant: str) -> str:
+    """The built-in Sutra AI Core download for a quant (used when no manifest is configured)."""
+    return MODEL_FILES.get(quant, MODEL_FILES["Q4_K_M"])[0]
+
+
+def model_label(quant: str) -> str:
+    return f"Sutra AI ({QUALITY.get(quant, 'Balanced')})"
 
 
 def safe_extract_tar(archive: Path, dest: Path) -> None:
@@ -181,13 +183,14 @@ class AssetManager:
                          required=False, note="Needed by hey_sutra.onnx and Hey Jarvis"))
         out.append(Asset("wake-jarvis", "wake", "Test wake word: Hey Jarvis", 2,
                          files=[(feature_url(JARVIS_FILE[0]), wake_dir / JARVIS_FILE[0])],
-                         required=False, removable=True, note="Try the wake word before hey_sutra.onnx exists"))
+                         probe=lambda: jarvis_path(wake_dir) is not None, required=False, removable=True, note="Try the wake word before hey_sutra.onnx exists"))
 
         if not s.get("skip_local_llm"):
             quant = self.llm_quant()
-            url = s.get("llm_url") or qwen_url(quant)
-            size = QWEN_FILES.get(quant, QWEN_FILES["Q4_K_M"])[1] if not s.get("llm_url") else 0
-            out.append(Asset("llm", "llm", f"Local model Qwen3-4B {quant}" if not s.get("llm_url") else "Local model (custom)",
+            url = s.get("llm_url") or default_model_url(quant)
+            builtin = bootstrap.builtin_quant(url)
+            size = MODEL_FILES[builtin][1] if builtin else 0
+            out.append(Asset("llm", "llm", f"Sutra AI Core, {model_label(builtin)}" if builtin else "Sutra AI Core (custom)",
                              size, files=[(url, bootstrap.model_file(self.paths, url))],
                              note=f"Matched to the {prof.name} profile"))
         return out

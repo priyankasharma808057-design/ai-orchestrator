@@ -53,6 +53,12 @@ FEATURE_FILES = {
     "embedding_model.onnx": "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
 }
 JARVIS_FILE = ("hey_jarvis_v0.1.onnx", "94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb")
+JARVIS_NAMES = (JARVIS_FILE[0], "hey_jarvis.onnx")   # the second is the name the dependency manifest uses
+
+
+def jarvis_path(folder: Path) -> Path | None:
+    return next((folder / n for n in JARVIS_NAMES if (folder / n).is_file()), None)
+
 ENGINES = ("auto", "custom", "hey_jarvis", "phrase")
 COOLDOWN_S = 3.0                    # ignore the detector this long after a wake
 
@@ -332,7 +338,7 @@ class WakeWord:
         features = self.features_present()
         custom_present = self.custom.is_file()
         frames = self._custom_frames() if custom_present else None
-        jarvis = (self.folder / JARVIS_FILE[0]).is_file()
+        jarvis = jarvis_path(self.folder) is not None
         phrase = self._phrase_ready()
         no_phrase = "The built-in Hey Sutra needs voice input. Install Voice input in Setup first."
 
@@ -379,7 +385,7 @@ class WakeWord:
             raise WakeError(state.reason or "No wake-word detector is available")
         if state.active == "phrase":
             return PhraseWakeDetector(self._transcribe, sensitivity=state.sensitivity)
-        classifier = self.custom if state.active == "custom" else self.folder / JARVIS_FILE[0]
+        classifier = self.custom if state.active == "custom" else (jarvis_path(self.folder) or self.folder / JARVIS_FILE[0])
         return OnnxWakeDetector(self.folder / "melspectrogram.onnx", self.folder / "embedding_model.onnx",
                                 classifier, name=state.active, threshold=sensitivity_to_threshold(state.sensitivity))
 

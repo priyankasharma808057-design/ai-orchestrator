@@ -178,7 +178,7 @@ export function VaultTab() {
             {busy === "ask" ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Ask
           </Button>
         </form>
-        <p className="mt-1.5 text-[11px] text-faint">Ask answers with the local model only, citing the passages. Nothing leaves this PC.</p>
+        <p className="mt-1.5 text-[11px] text-faint">Ask answers with Sutra AI Core only, citing the passages. Nothing leaves this PC.</p>
         {answer && (
           <div className="mt-3 space-y-2">
             {answer.answer ? (

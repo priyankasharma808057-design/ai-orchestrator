@@ -67,7 +67,7 @@ export function CaptureOverlay() {
       onPointerUp={(e) => void up(e)}
       data-testid="capture-overlay"
     >
-      <div className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 rounded-full border border-line-strong bg-[#121316]/92 px-4 py-2 text-[13px] shadow-lg">
+      <div className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 rounded-full border border-line bg-[#121316]/92 px-4 py-2 text-[13px] shadow-lg">
         {error ?? "Drag over the part of the screen Sutra should read. Esc cancels."}
       </div>
       {box && (

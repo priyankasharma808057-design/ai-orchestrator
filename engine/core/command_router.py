@@ -3,7 +3,7 @@
 Tier 0  deterministic grammar, English and Hinglish, no model, under 50 ms:
         open/kholo, play on YouTube/chalao, search ... on ..., WhatsApp messages
         ("Rahul ko WhatsApp pe message bhejo"), picking a chip ("2 number wala"), cancel.
-Tier 1  the local Qwen3-4B in Mode B turns a free-form sentence into the same intents,
+Tier 1  Sutra AI Core (local) in Mode B turns a free-form sentence into the same intents,
         only when the Resource Governor allows a local model (not in Lite, and at least
         1.5 GB of RAM free); otherwise the request skips straight to Tier 2.
 Tier 2  the Guider AI dispatcher (core/dispatcher.py) for real work: files, research, code.

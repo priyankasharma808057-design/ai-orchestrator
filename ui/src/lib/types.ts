@@ -97,7 +97,7 @@ export interface Settings {
   llama_variant: "auto" | "cpu" | "vulkan";
   llm_ctx_size: number;
   llm_cooldown_seconds: number;
-  llm_gpu_layers: number | null;
+  llm_gpu_layers: number | "auto" | null;
   maker_checker: boolean;
   command_timeout: number;
   currency: "USD" | "INR";
@@ -105,7 +105,15 @@ export interface Settings {
   pricing_overrides: Record<string, [number, number]>;
   ponytail_default: string;
   auto_review: boolean;
-  theme: "dark" | "light";
+  theme: "system" | "dark" | "light";
+  accent_color: string;
+  font_scale: number;
+  ui_density: "compact" | "comfortable" | "spacious";
+  animations: "full" | "reduced" | "off";
+  llm_temperature: number;
+  response_style: "concise" | "balanced" | "detailed";
+  speech_rate: number;
+  mic_device_id: string;
   hud_mode: "off" | "pill" | "animated";
   hud_click_through: boolean;
   quickbar_hotkey: string;
@@ -134,6 +142,48 @@ export interface Settings {
   bridge_network_logs: boolean;
   rag_chunk_chars: number;
   [key: string]: unknown;
+}
+
+// --- First-run dependency install (engine/core/dependencies.py) -------------------------
+export type DependencyComponentId = "core" | "voice_input" | "voice_output" | "wake_word" | "system";
+
+export interface DependencyComponent {
+  id: DependencyComponentId;
+  label: string;
+  installed: boolean;
+  detail: string;
+  required: boolean;
+}
+
+export interface DepsProgress {
+  type: "deps.progress";
+  step: string;
+  file: string;
+  percent: number;
+  status: "starting" | "downloading" | "installing" | "verifying" | "ok";
+}
+
+export interface DependencyStatus {
+  manifest_configured: boolean;
+  manifest_key: string;
+  manifest_file: string;
+  source: "manifest" | "builtin";
+  components: DependencyComponent[];
+  ready: boolean;
+  running: boolean;
+  progress: DepsProgress | null;
+  data_dir: string;
+  storage: { id: string; label: string; path: string; mb: number }[];
+  verified_at: number | null;
+  setup_complete?: boolean;
+}
+
+export interface DepsDone {
+  type: "deps.done";
+  ok: boolean;
+  error: string | null;
+  cancelled: boolean;
+  status: DependencyStatus;
 }
 
 // --- Phase 2: setup, local AI, workers, tasks -----------------------------------------
@@ -360,6 +410,8 @@ export type ServerMessage =
   | { type: "pong" }
   | ({ type: "setup.progress" } & SetupProgress)
   | { type: "setup.done"; results: Record<string, string> }
+  | DepsProgress
+  | DepsDone
   | { type: "llm.state"; state: string; status: LlmStatus }
   | TaskUpdate
   | UsageEvent

@@ -78,7 +78,7 @@ from core.analytics import Analytics  # noqa: E402
 from core.bridge import Bridge  # noqa: E402
 from core.voice import Voice  # noqa: E402
 from core.voice_input import WakeError, WakeWord, decode_pcm  # noqa: E402
-from core import asset_manager  # noqa: E402
+from core import asset_manager, dependencies  # noqa: E402
 from core.asset_manager import AssetManager  # noqa: E402
 from core.command_router import CommandRouter  # noqa: E402
 from core.contacts import Contacts  # noqa: E402
@@ -222,11 +222,12 @@ class Engine:
         self.vault = open_secret_store(paths.vault, paths.data, cipher=cipher)
         self.report = startup_report(paths)
         self.governor = Governor(self.db.settings)
+        bootstrap.migrate_model_names(paths)
         self.llm = LlmLifecycle(
             server_path=lambda: bootstrap.llama_server_path(paths),
-            model_path=lambda: bootstrap.model_file(paths, self.llm_url()),
+            model_path=self.model_path,
             settings=self.db.settings, log_dir=paths.logs, emit=self.hub.broadcast,
-            profile=self.governor.profile,
+            profile=self.governor.profile, label="Sutra AI Core",
         )
         self.watchdog = Watchdog(self.llm)
         self.pool = WorkerPool(self.db, self.vault, emit=self.hub.broadcast)
@@ -302,6 +303,17 @@ class Engine:
             scratch=paths.cache, settings=self.db.settings, breath_dir=Path(__file__).resolve().parent / "assets" / "breath",
             profile=lambda: self.governor.profile().name, emit=self.hub.broadcast)
         self.assets = AssetManager(paths, self.db.settings, self.governor.profile, self.hub.broadcast)
+        self.deps = dependencies.DependencyInstaller(dependencies.Context(
+            paths=paths, settings=self.db.settings, set_setting=self._set_validated,
+            model_path=self.model_path, whisper_choice=self.assets.whisper_choice,
+            piper_path=lambda: asset_manager.piper_path(paths),
+            requirements=lambda: self.setup_check(self.db.settings()),
+            make_assets=lambda emit, client: AssetManager(paths, self.db.settings, self.governor.profile, emit, client),
+            make_system=lambda emit, client: bootstrap.Installer(
+                paths, self.db.settings(), emit, client=client, profile_model=self.profile_whisper(),
+                llm_default=self.llm_url()),
+        ), emit=self.hub.broadcast)
+        self._deps_task: asyncio.Task | None = None
         self._assets_task: asyncio.Task | None = None
         self._install_task: asyncio.Task | None = None
         self._installer: bootstrap.Installer | None = None
@@ -309,14 +321,25 @@ class Engine:
 
     # --- Aurora / governor helpers ------------------------------------------------
     def llm_url(self) -> str:
-        """The chosen model URL, else the Qwen3-4B quant that matches the performance profile."""
-        return self.db.get_setting("llm_url") or asset_manager.qwen_url(self.governor.profile().quant)
+        """The chosen model URL, else the built-in Sutra AI Core quant that matches the performance profile."""
+        return self.db.get_setting("llm_url") or asset_manager.default_model_url(self.governor.profile().quant)
+
+    def model_path(self) -> Path:
+        """Sutra AI Core on disk: a custom model link wins, then the manifest's model, then the built-in file."""
+        url = self.llm_url()
+        if bootstrap.builtin_quant(url) is None:
+            return bootstrap.model_file(self.paths, url)
+        return dependencies.installed_llm(self.paths) or bootstrap.model_file(self.paths, url)
+
+    def _set_validated(self, key: str, value: Any) -> None:
+        self.db.set_setting(key, validate_settings({key: value})[key])
 
     def profile_whisper(self) -> str:
         return self.governor.profile().whisper_model
 
     def setup_check(self, settings: dict[str, Any]) -> list:
-        return bootstrap.check(self.paths, settings, profile_model=self.profile_whisper(), llm_default=self.llm_url())
+        return bootstrap.check(self.paths, settings, profile_model=self.profile_whisper(), llm_default=self.llm_url(),
+                               model_path=self.model_path())
 
     def _worker_rules(self, project_id: str) -> str:
         parts = [ponytail.worker_rules(self.ponytail_mode(project_id)), self.memories.prompt_block("")]
@@ -507,6 +530,19 @@ class Engine:
 
         self._install_task = asyncio.create_task(run(), name="setup-install")
 
+    # --- first-run dependency install (core/dependencies.py) ----------------------
+    def deps_running(self) -> bool:
+        return self._deps_task is not None and not self._deps_task.done()
+
+    def start_deps(self, repair: bool = False) -> None:
+        async def run() -> None:
+            result = await self.deps.run(repair=repair)
+            if result.get("ok") and not self.db.get_setting("setup_complete"):
+                self.db.set_setting("setup_complete", True)
+                await self.hub.broadcast({"type": "settings", "settings": self.db.settings()})
+
+        self._deps_task = asyncio.create_task(run(), name="deps-install")
+
     # --- Setup Wizard asset downloads (core/asset_manager.py) ----------------------
     def assets_running(self) -> bool:
         return self._assets_task is not None and not self._assets_task.done()
@@ -657,6 +693,9 @@ def create_app(
             for sid in list(engine.router.tasks):
                 engine.router.cancel(sid)
             engine.voice_out.cancel()
+            if engine._deps_task:
+                engine.deps.cancel.set()
+                engine._deps_task.cancel()
             if engine._assets_task:
                 engine.assets.cancel.set()
                 engine._assets_task.cancel()

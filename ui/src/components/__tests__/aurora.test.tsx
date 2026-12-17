@@ -220,7 +220,8 @@ describe("Aurora settings", () => {
     render(withEngine(<AuroraSettings />));
     hello(SETTINGS);
     const card = await screen.findByTestId("profile-card");
-    expect(card.textContent).toContain("Qwen3-4B Q4_K_M");
+    expect(card.textContent).toContain("Sutra AI (Balanced)");
+    expect(card.textContent).not.toMatch(/qwen/i);
     expect(card.textContent).toContain("45 s idle");
     expect(await screen.findByText("42 apps in the index")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Hotkey opens"), { target: { value: "quickbar" } });
@@ -234,7 +235,7 @@ describe("setup wizard assets step", () => {
       assets: [
         { id: "whisper-cli", label: "Speech to text engine (whisper.cpp)", group: "stt", size_mb: 4, partial_mb: 0, installed: true, required: true, removable: false, note: "" },
         { id: "voice:hi_IN-pratham-medium", label: "Pratham (Hindi)", group: "voice", size_mb: 63, partial_mb: 0, installed: false, required: false, removable: false, note: "Default voice" },
-        ...(skip ? [] : [{ id: "llm", label: "Local model Qwen3-4B Q4_K_M", group: "llm", size_mb: 2382, partial_mb: 300, installed: false, required: true, removable: false, note: "" }]),
+        ...(skip ? [] : [{ id: "llm", label: "Sutra AI Core, Sutra AI (Balanced)", group: "llm", size_mb: 2382, partial_mb: 300, installed: false, required: true, removable: false, note: "" }]),
       ],
       recommended: skip ? ["voice:hi_IN-pratham-medium"] : ["voice:hi_IN-pratham-medium", "llm"],
       running: null,
@@ -257,7 +258,7 @@ describe("setup wizard assets step", () => {
     expect(screen.getByText("300 MB so far")).toBeTruthy();
     fireEvent.click(screen.getByRole("switch", { name: "Skip Local LLM" }));
     expect(await screen.findByText("Download 63 MB")).toBeTruthy();
-    expect(screen.queryByText(/Qwen3-4B/)).toBeNull();
+    expect(screen.queryByText(/Sutra AI Core, Sutra AI/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Download 63 MB/ }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/assets/install")).toBe(true));
   });

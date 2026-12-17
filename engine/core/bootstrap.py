@@ -35,21 +35,56 @@ log = logging.getLogger("engine.setup")
 IS_WINDOWS = os.name == "nt"
 EXE = ".exe" if IS_WINDOWS else ""
 
-# Sutra's local model: Qwen3-4B as GGUF, run by llama-server only while it is needed.
-# A fine-tuned Qwen3-4B GGUF can replace it: paste its URL (and SHA-256) in Setup or Settings,
-# or drop the .gguf into the models folder under the file name that ends llm_url (Setup then skips the download).
-QWEN3_REPO = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/"
-MODEL_PRESETS = {
-    "qwen3-4b-q4_k_m": {"label": "Qwen3-4B Q4_K_M (2.5 GB, fits 8 GB RAM)", "url": QWEN3_REPO + "Qwen3-4B-Q4_K_M.gguf",
-                        "size_mb": 2382, "min_ram_gb": 8},
-    "qwen3-4b-q5_k_m": {"label": "Qwen3-4B Q5_K_M (2.9 GB, better quality, 16 GB RAM)",
-                        "url": QWEN3_REPO + "Qwen3-4B-Q5_K_M.gguf", "size_mb": 2756, "min_ram_gb": 16},
+# Sutra AI Core: a 4B GGUF model run by llama-server only while it is needed.
+# Its files are always saved as models/sutra-ai-<quant>.gguf. A fine-tuned GGUF can replace it:
+# paste its URL (and SHA-256) in Setup or Settings, or list it in the dependency manifest
+# (core/app_config.py, MANIFEST_URL) as sutra-ai-q4_k_m.gguf.
+SUTRA_MODEL_FILE = "sutra-ai-q4_k_m.gguf"
+# Built-in download sources, used only while no dependency manifest is configured. They are
+# internal links and never shown in the app. quant -> (url, size in MB); saved as sutra-ai-<quant>.gguf.
+BUILTIN_MODELS = {
+    "Q3_K_M": ("https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q3_K_M.gguf", 1980),
+    "Q4_K_M": ("https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf", 2382),
+    "Q5_K_M": ("https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q5_K_M.gguf", 2756),
 }
-DEFAULT_LLM_URL = MODEL_PRESETS["qwen3-4b-q4_k_m"]["url"]
+MODEL_PRESETS = {
+    "sutra-ai-balanced": {"label": "Sutra AI (Balanced), 2.5 GB, fits 8 GB RAM", "url": BUILTIN_MODELS["Q4_K_M"][0],
+                          "size_mb": 2382, "min_ram_gb": 8},
+    "sutra-ai-high-quality": {"label": "Sutra AI (High Quality), 2.9 GB, needs 16 GB RAM",
+                              "url": BUILTIN_MODELS["Q5_K_M"][0], "size_mb": 2756, "min_ram_gb": 16},
+}
+DEFAULT_LLM_URL = BUILTIN_MODELS["Q4_K_M"][0]
 
 
 def recommended_preset(total_ram_gb: float) -> str:
-    return "qwen3-4b-q5_k_m" if total_ram_gb >= 16 else "qwen3-4b-q4_k_m"
+    return "sutra-ai-high-quality" if total_ram_gb >= 16 else "sutra-ai-balanced"
+
+
+def builtin_quant(url: str) -> str | None:
+    """The quant of a built-in Sutra AI Core download link, or None for any other link."""
+    return next((q for q, (u, _mb) in BUILTIN_MODELS.items() if u == url), None)
+
+
+def sutra_model_name(quant: str) -> str:
+    return f"sutra-ai-{quant.lower()}.gguf"
+
+
+def migrate_model_names(paths: Paths) -> list[str]:
+    """Renames model files saved under the base model's name by older versions to sutra-ai-<quant>.gguf."""
+    moved: list[str] = []
+    for quant, (url, _mb) in BUILTIN_MODELS.items():
+        old = paths.models / downloader.filename_from_url(url)
+        new = paths.models / sutra_model_name(quant)
+        for src, dst in ((old, new), (old.with_name(old.name + ".part"), new.with_name(new.name + ".part"))):
+            if src.is_file() and not dst.exists():
+                try:
+                    src.rename(dst)
+                    moved.append(dst.name)
+                except OSError as exc:
+                    log.warning("could not rename %s: %s", src.name, exc)
+    return moved
+
+
 WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"          # Evergreen bootstrapper
 VCREDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 GITHUB_API = "https://api.github.com"
@@ -195,7 +230,10 @@ def system_python() -> list[str] | None:
 
 
 def model_file(paths: Paths, url: str) -> Path:
-    return paths.models / downloader.filename_from_url(url, "watchdog-model.gguf")
+    quant = builtin_quant(url)
+    if quant:
+        return paths.models / sutra_model_name(quant)
+    return paths.models / downloader.filename_from_url(url, "sutra-ai-custom.gguf")
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +251,7 @@ def whisper_choice(settings: dict[str, Any], profile_model: str | None = None) -
 
 
 def check(paths: Paths, settings: dict[str, Any], profile_model: str | None = None,
-          llm_default: str | None = None) -> list[Requirement]:
+          llm_default: str | None = None, model_path: Path | None = None) -> list[Requirement]:
     reqs: list[Requirement] = []
     if IS_WINDOWS:
         wv = webview2_version()
@@ -221,7 +259,7 @@ def check(paths: Paths, settings: dict[str, Any], profile_model: str | None = No
                                 f"version {wv}" if wv else "Needed to draw the app window"))
         vc = vcredist_version()
         reqs.append(Requirement("vcredist", "Visual C++ x64 runtime", "ok" if vc else "missing",
-                                f"version {vc}" if vc else "Needed by the local model server"))
+                                f"version {vc}" if vc else "Needed by Sutra AI Engine"))
     else:
         reqs.append(Requirement("webview2", "Microsoft Edge WebView2", "not_needed", "Windows only"))
         reqs.append(Requirement("vcredist", "Visual C++ x64 runtime", "not_needed", "Windows only"))
@@ -237,8 +275,8 @@ def check(paths: Paths, settings: dict[str, Any], profile_model: str | None = No
                             required=False))
 
     server = llama_server_path(paths)
-    reqs.append(Requirement("llama", "Local model server (llama.cpp)", "ok" if server else "missing",
-                            str(server) if server else "Runs the offline Watchdog model on demand"))
+    reqs.append(Requirement("llama", "Sutra AI Engine (llama.cpp)", "ok" if server else "missing",
+                            str(server) if server else "Runs Sutra AI Core offline, on demand"))
 
     from core import voice
 
@@ -250,18 +288,18 @@ def check(paths: Paths, settings: dict[str, Any], profile_model: str | None = No
                             else "Optional: push-to-talk in the quick bar, transcribed on this PC", required=False))
 
     url = settings.get("llm_url") or llm_default or DEFAULT_LLM_URL
-    gguf = model_file(paths, url)
+    gguf = model_path if model_path is not None and model_path.is_file() else model_file(paths, url)
     if settings.get("skip_local_llm"):
-        reqs.append(Requirement("model", "Local Watchdog model", "not_needed",
+        reqs.append(Requirement("model", "Sutra AI Core", "not_needed",
                                 "Skipped: Sutra uses the cloud Guider AI only", required=False))
     elif gguf.is_file():
-        reqs.append(Requirement("model", "Local Watchdog model", "ok",
+        reqs.append(Requirement("model", "Sutra AI Core", "ok",
                                 f"{gguf.name} ({gguf.stat().st_size // (1024 * 1024)} MB)"))
     else:
         partial = gguf.with_name(gguf.name + ".part")
         detail = (f"Paused at {partial.stat().st_size // (1024 * 1024)} MB, will resume"
                   if partial.exists() else f"Downloads {gguf.name} into models/")
-        reqs.append(Requirement("model", "Local Watchdog model", "missing", detail))
+        reqs.append(Requirement("model", "Sutra AI Core", "missing", detail))
     return reqs
 
 
@@ -435,7 +473,7 @@ class Installer:
         except gguf.GgufError as exc:
             dest.unlink(missing_ok=True)
             raise SetupError(f"The downloaded file is not a usable model: {exc}") from exc
-        await self._status("model", "ok", f"{info.name or dest.name} is ready", sha256=sha)
+        await self._status("model", "ok", f"Sutra AI Core is ready ({dest.name}, {info.block_count} layers)", sha256=sha)
 
     async def install_voice(self) -> None:
         from core import voice

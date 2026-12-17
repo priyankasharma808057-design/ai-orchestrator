@@ -1,4 +1,4 @@
-"""The two runtime prompt modes of Sutra's local model (Qwen3-4B, or the user's fine-tune of it).
+"""The two runtime prompt modes of Sutra AI Core, the local model (or the user's fine-tune of it).
 
 Mode A, Deep Planning & Structuring: the model thinks in a fixed four-part shape inside
 <think>...</think> (1. Intent -> 2. Safety & Reuse Check -> 3. Plan -> 4. Parts), then gives the
@@ -7,7 +7,7 @@ answer: a DAG plan, a minimal diff, automation commands, or JSON/CSV pulled from
 Mode B, Fast Watchdog Guard: a few words of micro-thinking in <think>...</think>, then one strict
 JSON object {"worker", "status", "risk_level", "summary", "needs_guide"}.
 
-Both modes tolerate models that skip the thinking block, and Qwen3's own empty <think></think>.
+Both modes tolerate models that skip the thinking block, and an empty <think></think>.
 """
 from __future__ import annotations
 

@@ -129,7 +129,7 @@ function QuarantineList() {
         const daysLeft = Math.max(0, Math.ceil((q.expires_at * 1000 - Date.now()) / 86_400_000));
         const live = q.items.filter((i) => i.moved && !i.restored);
         return (
-          <div key={q.id} className="rounded-xl border border-line bg-card p-3">
+          <div key={q.id} className="rounded-xl border border-line bg-card p-3 overflow-hidden">
             <div className="flex items-center gap-2">
               <Trash2 className="size-3.5 text-faint" />
               <span className="text-[12.5px] font-medium">{new Date(q.created_at * 1000).toLocaleString()}</span>
@@ -184,7 +184,7 @@ function SafetyPanel() {
 
   return (
     <div className="space-y-5 p-3">
-      <section className="rounded-xl border border-line bg-card p-3">
+      <section className="rounded-xl border border-line bg-card p-3 overflow-hidden">
         <div className="flex items-center gap-3">
           <div className="flex-1">
             <div className="text-[13px] font-medium">Ask before delete</div>
@@ -219,7 +219,7 @@ function SafetyPanel() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-line bg-card p-3">
+      <section className="rounded-xl border border-line bg-card p-3 overflow-hidden">
         <div className="flex items-center gap-2">
           <KeyRound className="size-4 text-faint" />
           <div className="text-[13px] font-medium">Key vault</div>

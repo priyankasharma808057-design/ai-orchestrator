@@ -15,8 +15,8 @@ import {
 import { toBase64 } from "../../lib/voice";
 import type { McpServer } from "../../lib/hub";
 import type { Settings, SlotStatus } from "../../lib/types";
-import { Row, useSave } from "../Desktop/DesktopSettings";
-import { Field, inputCls, Section, Toggle } from "../Settings/SettingsPage";
+import { useSave } from "../Desktop/DesktopSettings";
+import { Field, inputCls, Row, Section, Toggle } from "../Settings/controls";
 import { useEngine } from "../Shell/EngineProvider";
 import { Button, cx } from "../ui";
 import { WAKE_CHANGED } from "./WakeListener";
@@ -28,8 +28,16 @@ function useAurora() {
   return useMemo(() => auroraApi(client), [client]);
 }
 
-// --- Performance ------------------------------------------------------------------------------
-function PerformanceSection() {
+// --- Sutra AI model profile -------------------------------------------------------------------
+const QUALITY: Record<string, string> = { Q3_K_M: "Lite", Q4_K_M: "Balanced", Q5_K_M: "High Quality" };
+const PROFILE_LABEL: Record<string, string> = { lite: "Lite", balanced: "Balanced", performance: "High Quality" };
+
+/** Sutra AI (Balanced) and so on; the user never sees the base model or its quantization code. */
+export function sutraModelLabel(quant: string): string {
+  return `Sutra AI (${QUALITY[quant] ?? "Custom"})`;
+}
+
+export function PerformanceSection() {
   const { settings } = useEngine();
   const api = useAurora();
   const { save, error } = useSave();
@@ -42,16 +50,16 @@ function PerformanceSection() {
   if (!settings) return null;
   const p = gov?.profile;
   return (
-    <Section title="Performance" body="Sutra picks a profile from your RAM and graphics card. The local model only loads while it is needed and unloads when idle.">
+    <Section title="Sutra AI model profile" body="Picked from your RAM and graphics card. Sutra AI Core loads only while needed and unloads when idle.">
       {p && (
-        <div className="grid grid-cols-4 gap-2 rounded-lg bg-raised p-3 text-[12px]" data-testid="profile-card">
+        <div className="grid grid-cols-4 gap-2 overflow-hidden rounded-xl border border-line bg-raised p-3 text-[12px]" data-testid="profile-card">
           <div>
             <div className="text-faint">Profile</div>
-            <div className="font-semibold capitalize">{p.name}</div>
+            <div className="font-semibold">{PROFILE_LABEL[p.name] ?? p.name}</div>
           </div>
           <div>
             <div className="text-faint">Model</div>
-            <div className="font-mono">Qwen3-4B {p.quant}</div>
+            <div>{sutraModelLabel(p.quant)}</div>
           </div>
           <div>
             <div className="text-faint">Context</div>
@@ -67,17 +75,17 @@ function PerformanceSection() {
           </div>
         </div>
       )}
-      <Row label="Profile" hint="Lite suits 8 GB laptops, Balanced 16 GB, Performance a graphics card with 6 GB or more.">
-        <select className={cx(inputCls, "w-40")} value={settings.performance_profile} aria-label="Performance profile"
+      <Row label="Active model profile" hint="Lite suits 8 GB laptops, Balanced 16 GB, High Quality a graphics card with 6 GB or more.">
+        <select className={cx(inputCls, "w-52")} value={settings.performance_profile} aria-label="Performance profile"
           onChange={(e) => void save({ performance_profile: e.target.value as Settings["performance_profile"] })}>
-          <option value="auto">Automatic{gov ? ` (${gov.automatic.name})` : ""}</option>
-          <option value="lite">Lite</option>
-          <option value="balanced">Balanced</option>
-          <option value="performance">Performance</option>
+          <option value="auto">Automatic{gov ? ` (${PROFILE_LABEL[gov.automatic.name] ?? gov.automatic.name})` : ""}</option>
+          <option value="lite">Sutra AI (Lite)</option>
+          <option value="balanced">Sutra AI (Balanced)</option>
+          <option value="performance">Sutra AI (High Quality)</option>
         </select>
       </Row>
-      <Row label="Skip the local model" hint="Use only your cloud Guider AI. Saves about 2 GB of download and all local model memory.">
-        <Toggle label="Skip local model" checked={settings.skip_local_llm} onChange={(v) => void save({ skip_local_llm: v })} />
+      <Row label="Skip Sutra AI Core" hint="Use only your cloud Guider AI. Saves about 2 GB of download and the memory it uses.">
+        <Toggle label="Skip Sutra AI Core" checked={settings.skip_local_llm} onChange={(v) => void save({ skip_local_llm: v })} />
       </Row>
       {error && <p className="text-[12px] text-danger">{error}</p>}
     </Section>
@@ -85,7 +93,7 @@ function PerformanceSection() {
 }
 
 // --- Voice & Controls -------------------------------------------------------------------------
-function VoiceControlsSection() {
+export function VoiceControlsSection() {
   const { settings, subscribe } = useEngine();
   const api = useAurora();
   const { save, error } = useSave();
@@ -142,7 +150,7 @@ function VoiceControlsSection() {
   };
 
   return (
-    <Section title="Voice & Controls" body="Alt+Space opens the Aurora HUD and listens. Speech never leaves this PC.">
+    <Section title="Voice output" body="Sutra AI speaks replies on this PC in English and Hindi.">
       <Row label="Alt+Space opens" hint="The HUD listens for a spoken request; the quick bar is typed.">
         <select className={cx(inputCls, "w-40")} value={settings.hotkey_target} aria-label="Hotkey opens"
           onChange={(e) => void save({ hotkey_target: e.target.value as Settings["hotkey_target"] })}>
@@ -178,7 +186,7 @@ function VoiceControlsSection() {
       </div>
       <div className="space-y-1.5">
         {voices.map(([id, v]) => (
-          <div key={id} className="flex items-center gap-2 rounded-lg bg-raised px-3 py-1.5 text-[12.5px]">
+          <div key={id} className="flex items-center gap-2 rounded-lg border border-line bg-raised px-3 py-1.5 text-[12.5px]">
             <span className="flex-1">{v.label}</span>
             <span className="font-mono text-[11px] text-faint">{v.size_mb} MB</span>
             {v.installed ? (
@@ -307,7 +315,7 @@ export function WakeWordSection() {
       </Row>
       <Row label="Sensitivity" hint="Higher wakes from further away but more often by mistake.">
         <div className="flex items-center gap-2">
-          <input type="range" min={0.1} max={0.9} step={0.1} value={value} aria-label="Wake sensitivity" className="w-36 accent-[#4FD8E8]"
+          <input type="range" min={0.1} max={0.9} step={0.1} value={value} aria-label="Wake sensitivity" className="w-36 accent-[var(--color-accent)]"
             onChange={(e) => setSens(Number(e.target.value))} onPointerUp={commitSens} onKeyUp={commitSens} onBlur={commitSens} />
           <span className="w-8 font-mono text-[11.5px] text-faint">{value.toFixed(1)}</span>
         </div>
@@ -381,7 +389,7 @@ export function WakeWordSection() {
 }
 
 // --- Guider AI & Models -----------------------------------------------------------------------
-function GuiderSection() {
+export function GuiderSection() {
   const { client, settings, projects } = useEngine();
   const api = useAurora();
   const { save, error } = useSave();
@@ -553,7 +561,7 @@ export function MemorySection() {
 }
 
 // --- Contacts ---------------------------------------------------------------------------------
-function ContactsSection() {
+export function ContactsSection() {
   const api = useAurora();
   const [list, setList] = useState<Contact[]>([]);
   const [name, setName] = useState("");
@@ -616,7 +624,7 @@ function ContactsSection() {
 }
 
 // --- Connectors & MCP -------------------------------------------------------------------------
-function ConnectorsSection() {
+export function ConnectorsSection() {
   const { client, settings } = useEngine();
   const api = useAurora();
   const { save } = useSave();

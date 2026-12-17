@@ -24,7 +24,7 @@ Alt+Space ─► Sutra.exe (desktop.rs) ─► aurora window "aurora://summon"
                      POST /api/aurora/route  ─► core/command_router.py
                                           │
    Tier 0  regex grammar, English + Hinglish, < 50 ms ─► app_resolver / contacts / deep links
-   Tier 1  local Qwen3-4B (Mode B JSON) when the governor allows ─► same intents
+   Tier 1  Sutra AI Core (Mode B JSON) when the governor allows ─► same intents
    Tier 2  Guider AI ─► core/dispatcher.py ─► one cloud worker ─► tools/workspace_tools.py
    Lane    read-only mail / calendar / web questions ─► core/task_scheduler.py (background)
                                           │
@@ -72,7 +72,9 @@ The HUD window has `WS_EX_NOACTIVATE`, so WhatsApp keeps the keyboard. The HUD o
 | `core/dictation.py` | Filler removal, stutter collapse, "send it" / "bhej do" detection |
 | `core/voice.py` | whisper-cli speech to text, model picked by profile |
 | `core/voice_output.py` | Piper text to speech with prosody, WinRT fallback, reply modes |
-| `core/asset_manager.py` | Resumable, SHA-256 checked downloads for whisper, Piper, voices, Qwen |
+| `core/asset_manager.py` | Resumable, SHA-256 checked downloads for whisper, Piper, voices, Sutra AI Core |
+| `core/app_config.py` | `MANIFEST_URL`: the Google Drive link to `manifest.json` (empty = built-in sources; `SUTRA_MANIFEST_URL` overrides) |
+| `core/dependencies.py` | Install Dependencies: fetches the manifest, downloads, SHA-256 checks, unzips and places every file; status, re-verify and repair (`/api/dependencies`, `/install`, `/verify`, `/cancel`, events `deps.progress` and `deps.done`) |
 | `core/credstore.py` | Windows Credential Manager store, chunked past 2,560 bytes |
 | `core/orchestrator.py`, `guide.py`, `worker_pool.py`, `watchdog.py` | Phase 1–4 task engine for the Playground |
 
@@ -106,7 +108,7 @@ The first specification said "Strictly No TTS Voice Output". The later Aurora sp
 
 ## Resource profiles
 
-| Profile | When | Qwen3-4B | ctx | KV | GPU | Whisper | Unload |
+| Profile | When | Sutra AI Core | ctx | KV | GPU | Whisper | Unload |
 |---|---|---|---|---|---|---|---|
 | Lite | under 10 GB RAM or no dedicated GPU | Q3_K_M | 2048 | q8_0 | CPU | base-q5_1 | 20 s |
 | Balanced | 10–16 GB RAM or under 4 GB VRAM | Q4_K_M | 3072 | f16 | CPU | small-q5_1 | 45 s |

@@ -135,7 +135,7 @@ describe("SettingsPage", () => {
       "GET /api/workers": WORKERS,
       "GET /api/providers": { anthropic: { label: "Anthropic Claude", base_url: "", needs_key: true }, ollama: { label: "Ollama (local)", base_url: "", needs_key: false } },
       "GET /api/vault": { backend: "dpapi", names: ["ANTHROPIC_KEY_1"] },
-      "GET /api/llm": { available: false, reason: "The local model is not downloaded yet", running: false },
+      "GET /api/llm": { available: false, reason: "Sutra AI Core is not downloaded yet", running: false },
       "PUT /api/budgets": (b: unknown) => b,
       "PUT /api/workers": WORKERS,
       "PUT /api/vault/ANTHROPIC_KEY_2": { ok: true },
@@ -145,23 +145,24 @@ describe("SettingsPage", () => {
 
   it("shows workers with spend and the guide choice", async () => {
     mockEngine(routes());
-    render(withEngine(<SettingsPage onRepair={() => {}} />));
+    render(withEngine(<SettingsPage onRepair={() => {}} initial="workers" />));
     expect(await screen.findByTestId("slot-g")).toBeTruthy();
     expect(screen.getByText(/\$1\.2500 of \$5/)).toBeTruthy();
     expect((screen.getByLabelText("Primary Guide") as HTMLSelectElement).value).toBe("g");
-    expect(await screen.findByText("The local model is not downloaded yet")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Sutra AI Engine/ }));
+    expect(await screen.findByText("Sutra AI Core is not downloaded yet")).toBeTruthy();
   });
 
   it("flips the spending kill switch", async () => {
     const calls = mockEngine(routes());
-    render(withEngine(<SettingsPage onRepair={() => {}} />));
+    render(withEngine(<SettingsPage onRepair={() => {}} initial="workers" />));
     fireEvent.click(await screen.findByText("Pause all spending"));
     await waitFor(() => expect(calls.find((c) => c.path === "/api/budgets")?.body).toMatchObject({ paused: true }));
   });
 
   it("stores a new key in the vault before saving the slot", async () => {
     const calls = mockEngine(routes());
-    render(withEngine(<SettingsPage onRepair={() => {}} />));
+    render(withEngine(<SettingsPage onRepair={() => {}} initial="workers" />));
     fireEvent.click(await screen.findByText("Edit"));
     fireEvent.change(screen.getByLabelText(/Add another API key/), { target: { value: "sk-new" } });
     fireEvent.click(screen.getByText("Save worker"));

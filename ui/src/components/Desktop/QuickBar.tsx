@@ -142,7 +142,7 @@ export function QuickBar() {
     setError(null);
     holding.current = true;
     try {
-      setRecording(await startRecording());
+      setRecording(await startRecording(settings?.mic_device_id || undefined));
     } catch (e) {
       holding.current = false;
       setError(e instanceof Error ? `Microphone: ${e.message}` : "The microphone could not start.");
@@ -202,7 +202,7 @@ export function QuickBar() {
         onDoubleClick={(e) => {
           if (e.target === e.currentTarget) void desktop.resetQuickbarPosition();
         }}
-        className="flex max-h-full cursor-grab flex-col overflow-hidden rounded-2xl border border-line-strong bg-[#121316]/96 shadow-[0_24px_60px_rgb(0_0_0/0.55)] backdrop-blur-xl active:cursor-grabbing"
+        className="flex max-h-full cursor-grab flex-col overflow-hidden rounded-2xl border border-line bg-[#121316]/96 shadow-[0_24px_60px_rgb(0_0_0/0.55)] backdrop-blur-xl active:cursor-grabbing"
       >
         <div className="flex items-center gap-1 border-b border-line px-3 pt-2.5 pb-2" role="tablist" aria-label="Quick bar mode">
           {MODES.map((m) => (
@@ -268,7 +268,7 @@ export function QuickBar() {
               className={cx("relative grid size-8 place-items-center rounded-lg", recording ? "bg-danger text-white" : "text-muted hover:bg-raised hover:text-fg")}
             >
               {transcribing ? <Loader2 className="size-4 animate-spin" /> : <Mic className="size-4" />}
-              {recording && <span className="absolute inset-0 rounded-lg ring-2 ring-danger" style={{ opacity: 0.3 + level * 0.7, transform: `scale(${1 + level * 0.25})` }} />}
+              {recording && <span className="absolute inset-0 rounded-lg ring-1 ring-danger" style={{ opacity: 0.3 + level * 0.7, transform: `scale(${1 + level * 0.25})` }} />}
             </button>
             <button
               type="button"

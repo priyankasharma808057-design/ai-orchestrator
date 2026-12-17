@@ -295,7 +295,7 @@ export function ThreadPane({
             Review
           </label>
         </div>
-        <div className="rounded-xl border border-line bg-raised focus-within:border-accent">
+        <div className="rounded-xl border border-line bg-raised focus-within:border-accent overflow-hidden">
           <textarea
             rows={draft.includes("\n") ? 5 : 2}
             value={draft}

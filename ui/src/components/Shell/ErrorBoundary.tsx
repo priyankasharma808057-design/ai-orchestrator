@@ -25,7 +25,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
     return (
       <div className="flex h-full min-h-[160px] items-center justify-center bg-[#0b0f17] p-4 text-[#e6e9ef]" role="alert" data-testid="error-boundary">
-        <div className="w-full max-w-[560px] rounded-2xl border border-white/10 bg-[#121722] p-5 shadow-[0_24px_60px_rgb(0_0_0/0.55)]">
+        <div className="w-full max-w-[560px] rounded-2xl border border-white/[0.08] bg-[#121722] p-5 shadow-[0_24px_60px_rgb(0_0_0/0.55)] overflow-hidden">
           <div className="text-[15px] font-semibold">Something in this window stopped working</div>
           <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#9aa3b5]">
             The rest of Sutra keeps running. This often happens when a local model or voice file has not been

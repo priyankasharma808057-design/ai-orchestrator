@@ -23,7 +23,7 @@ export function ConnectScreen({ info, onConnect }: { info: EngineInfo; onConnect
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md rounded-2xl border border-line bg-card p-7 shadow-2xl shadow-black/30"
+        className="w-full max-w-md rounded-2xl border border-line bg-card p-7 shadow-2xl shadow-black/30 overflow-hidden"
       >
         {info.status === "starting" && (
           <div className="flex items-center gap-3">

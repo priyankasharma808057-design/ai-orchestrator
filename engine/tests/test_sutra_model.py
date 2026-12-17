@@ -1,8 +1,9 @@
-"""Qwen3-4B modes (A: deep planning, B: watchdog guard), think-tag handling, Indian PII redaction."""
+"""Sutra AI Core modes (A: deep planning, B: watchdog guard), think-tag handling, Indian PII redaction."""
 import asyncio
 import json
 
 from core import bootstrap, llm_lifecycle
+from core.config import Paths
 from core.llm_lifecycle import extract_json
 from core.prompts import MODE_A_SYSTEM, MODE_B_SYSTEM, split_think, think_sections
 from core.watchdog import WATCHDOG_SYSTEM_PROMPT, Redactor, _verhoeff, contains_secret
@@ -40,7 +41,7 @@ def test_watchdog_uses_mode_b():
         assert key in MODE_B_SYSTEM
 
 
-def test_lifecycle_parses_qwen3_thinking_reply(tmp_path, monkeypatch):
+def test_lifecycle_parses_thinking_reply(tmp_path, monkeypatch):
     monkeypatch.setattr(llm_lifecycle, "MIN_COOLDOWN", 0.1)
     llm, model = _lifecycle(tmp_path)
     (model.parent / "reply.json").write_text(
@@ -75,8 +76,21 @@ def test_indian_pii_masked_as_redacted_secret():
     assert not contains_secret("PAN ABCPE1234F")      # PII is masked for the cloud, but isn't a 'secret' in code review
 
 
-def test_qwen3_presets_and_default():
-    assert bootstrap.DEFAULT_LLM_URL.endswith("/Qwen3-4B-Q4_K_M.gguf")
-    assert bootstrap.MODEL_PRESETS["qwen3-4b-q5_k_m"]["url"].startswith("https://huggingface.co/Qwen/Qwen3-4B-GGUF/")
-    assert bootstrap.recommended_preset(32) == "qwen3-4b-q5_k_m"
-    assert bootstrap.recommended_preset(8) == "qwen3-4b-q4_k_m"
+def test_sutra_ai_presets_and_default(tmp_path):
+    assert bootstrap.DEFAULT_LLM_URL == bootstrap.BUILTIN_MODELS["Q4_K_M"][0]
+    assert bootstrap.MODEL_PRESETS["sutra-ai-high-quality"]["url"] == bootstrap.BUILTIN_MODELS["Q5_K_M"][0]
+    assert all(p["label"].startswith("Sutra AI (") for p in bootstrap.MODEL_PRESETS.values())
+    assert bootstrap.recommended_preset(32) == "sutra-ai-high-quality"
+    assert bootstrap.recommended_preset(8) == "sutra-ai-balanced"
+    paths = Paths(tmp_path)
+    assert bootstrap.model_file(paths, bootstrap.DEFAULT_LLM_URL).name == bootstrap.SUTRA_MODEL_FILE
+    assert bootstrap.model_file(paths, "https://h/x/my-tune.gguf").name == "my-tune.gguf"
+
+
+def test_old_model_file_names_are_renamed(tmp_path):
+    paths = Paths(tmp_path)
+    paths.models.mkdir(parents=True)
+    old = paths.models / bootstrap.downloader.filename_from_url(bootstrap.BUILTIN_MODELS["Q4_K_M"][0])
+    old.write_bytes(b"GGUF")
+    assert bootstrap.migrate_model_names(paths) == ["sutra-ai-q4_k_m.gguf"]
+    assert not old.exists() and (paths.models / "sutra-ai-q4_k_m.gguf").read_bytes() == b"GGUF"

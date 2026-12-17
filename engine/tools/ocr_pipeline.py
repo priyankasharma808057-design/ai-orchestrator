@@ -9,7 +9,7 @@ Stage 1 (deterministic, always local, no model):
     * Each OCR page is graded. Pages OCR cannot read well (low confidence, likely
       handwriting, charts, diagrams, screenshots) are flagged for Stage 3.
 
-Stage 2 (on demand, local): the local Qwen3-4B in Mode A structures the text into
+Stage 2 (on demand, local): Sutra AI Core in Mode A structures the text into
     Markdown, JSON, CSV or Excel, or repairs noisy OCR text. The model is acquired for
     the job and released afterwards, so it unloads after the idle cooldown.
 

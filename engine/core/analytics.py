@@ -170,14 +170,15 @@ class Analytics:
         started = time.monotonic()
         if slot_id == LOCAL_SLOT:
             if self.llm is None or not self.llm.available()[0]:
-                return {"slot": slot_id, "label": "Local Qwen3-4B", "ok": False, "error": "Local model not installed"}
+                return {"slot": slot_id, "label": "Sutra AI Core", "ok": False, "error": "Local model not installed"}
             try:
-                thinking, answer, usage = await self.llm.chat_text(system or "You are a helpful assistant.", prompt,
-                                                                   max_tokens=max_tokens, temperature=0.2)
+                thinking, answer, usage = await self.llm.chat_text(
+                    (system or "You are Sutra AI, a helpful assistant.") + self.llm.style_note(), prompt,
+                    max_tokens=max_tokens, temperature=self.llm.answer_temperature())
             except Exception as exc:  # noqa: BLE001
-                return {"slot": slot_id, "label": "Local Qwen3-4B", "ok": False, "error": str(exc)}
+                return {"slot": slot_id, "label": "Sutra AI Core", "ok": False, "error": str(exc)}
             self.pool.log_local_usage(task_id=None, project_tag="Arena", usage=usage, role="arena")
-            return {"slot": slot_id, "label": "Local Qwen3-4B", "ok": True, "text": answer, "thinking": thinking,
+            return {"slot": slot_id, "label": "Sutra AI Core", "ok": True, "text": answer, "thinking": thinking,
                     "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"], "cost_usd": 0.0,
                     "latency_ms": usage.get("latency_ms") or int((time.monotonic() - started) * 1000)}
         try:

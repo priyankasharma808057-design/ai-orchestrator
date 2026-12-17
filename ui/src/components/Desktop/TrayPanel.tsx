@@ -89,7 +89,7 @@ export function TrayPanel() {
   const open = () => void desktop.showMain();
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden rounded-2xl border border-line-strong bg-[#121316]/95 p-3.5 backdrop-blur-xl" data-testid="tray-panel">
+    <div className="flex h-full flex-col gap-3 overflow-hidden rounded-2xl border border-line bg-[#121316]/95 p-3.5 backdrop-blur-xl" data-testid="tray-panel">
       <div className="flex items-center justify-between">
         <div>
           <div className="text-[14px] font-semibold">Sutra</div>
@@ -143,7 +143,7 @@ export function TrayPanel() {
             {status && (
               <li className="flex items-center gap-2 text-[12px]">
                 <span className={cx("size-2 shrink-0 rounded-full", status.llm.running ? "bg-ok" : status.llm.available ? "bg-faint" : "bg-warn")} />
-                <span className="flex-1">Local Watchdog AI</span>
+                <span className="flex-1">Sutra AI Core</span>
                 <span className="text-[11px] text-muted">{status.llm.running ? "Loaded" : status.llm.available ? "Unloaded until needed" : "Not installed"}</span>
               </li>
             )}

@@ -65,11 +65,22 @@ export interface Recording {
   level: () => number;
 }
 
-export async function startRecording(): Promise<Recording> {
+/** Microphone constraints; deviceId is the Settings pick (Voice & Speech), "" for the system default. */
+export function micConstraints(deviceId?: string): MediaStreamConstraints {
+  return {
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      // "ideal", so an unplugged microphone falls back to the default instead of failing.
+      ...(deviceId ? { deviceId: { ideal: deviceId } } : {}),
+    },
+  };
+}
+
+export async function startRecording(deviceId?: string): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This window has no microphone access.");
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
+  const stream = await navigator.mediaDevices.getUserMedia(micConstraints(deviceId));
   const ctx = new AudioContext();
   const source = ctx.createMediaStreamSource(stream);
   // ScriptProcessor is deprecated but works everywhere WebView2 runs and needs no worklet file.

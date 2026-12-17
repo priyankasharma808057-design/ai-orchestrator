@@ -95,9 +95,10 @@ def test_catalog_follows_profile_and_skip_toggle(paths):
     lite, _ = manager(paths, prof=profile("lite", "Q3_K_M", "base-q5_1"))
     items = {a.id: a for a in lite.catalog()}
     assert items["whisper-model"].files[0][1].name == "ggml-base-q5_1.bin"
-    assert "unsloth/Qwen3-4B-GGUF" in items["llm"].files[0][0] and "Q3_K_M" in items["llm"].label
+    assert items["llm"].files[0][0] == bootstrap.BUILTIN_MODELS["Q3_K_M"][0]
+    assert items["llm"].files[0][1].name == "sutra-ai-q3_k_m.gguf" and items["llm"].label == "Sutra AI Core, Sutra AI (Lite)"
     perf, _ = manager(paths, prof=profile("performance", "Q5_K_M", "small-q5_1"))
-    assert "Qwen3-4B-Q5_K_M.gguf" in {a.id: a for a in perf.catalog()}["llm"].files[0][0]
+    assert {a.id: a for a in perf.catalog()}["llm"].files[0][1].name == "sutra-ai-q5_k_m.gguf"
     skip, _ = manager(paths, settings={"skip_local_llm": True})
     assert "llm" not in {a.id for a in skip.catalog()}
     plan = skip.plan()
@@ -212,5 +213,5 @@ def test_unknown_asset_and_concurrent_install(paths):
 def test_bootstrap_check_respects_skip_and_profile_default(paths):
     reqs = {r.id: r for r in bootstrap.check(paths, {"skip_local_llm": True})}
     assert reqs["model"].status == "not_needed" and not reqs["model"].required
-    reqs = {r.id: r for r in bootstrap.check(paths, {}, llm_default=am.qwen_url("Q3_K_M"))}
-    assert "Q3_K_M" in reqs["model"].detail
+    reqs = {r.id: r for r in bootstrap.check(paths, {}, llm_default=am.default_model_url("Q3_K_M"))}
+    assert "sutra-ai-q3_k_m.gguf" in reqs["model"].detail and reqs["model"].label == "Sutra AI Core"

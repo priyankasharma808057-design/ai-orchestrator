@@ -11,6 +11,7 @@ import type {
   HistoryState,
   PonytailMode,
   CommandResult,
+  DependencyStatus,
   Hardware,
   LlmStatus,
   Project,
@@ -147,6 +148,12 @@ export class EngineClient {
   cancelInstall = () => this.request<{ cancelled: boolean }>("POST", "/api/setup/cancel");
   completeSetup = () => this.request<SetupState>("POST", "/api/setup/complete");
   hardware = () => this.request<Hardware & { llm_threads: number }>("GET", "/api/hardware");
+  dependencies = () => this.request<DependencyStatus>("GET", "/api/dependencies");
+  installDependencies = (repair = false) =>
+    this.request<{ started: boolean }>("POST", "/api/dependencies/install", { repair });
+  cancelDependencies = () => this.request<{ cancelled: boolean }>("POST", "/api/dependencies/cancel");
+  verifyDependencies = () =>
+    this.request<{ ok: boolean; problems: string[]; status: DependencyStatus }>("POST", "/api/dependencies/verify");
   llm = () => this.request<LlmStatus>("GET", "/api/llm");
   testLlm = () => this.request<{ reply: unknown; usage: { input_tokens: number; output_tokens: number; latency_ms: number }; status: LlmStatus }>("POST", "/api/llm/test");
   unloadLlm = () => this.request<LlmStatus>("POST", "/api/llm/unload");

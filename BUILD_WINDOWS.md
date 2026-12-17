@@ -64,10 +64,10 @@ npm install
 ## 3. Run the tests
 
 ```powershell
-# Engine (pytest): 395 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
+# Engine (pytest): 416 pass and 1 skip on Linux. On Windows the POSIX-shell tests skip and the DPAPI vault test runs instead
 cd engine; ..\.venv\Scripts\python -m pytest -q; cd ..
 
-# UI (Vitest + jsdom): 58 tests
+# UI (Vitest + jsdom): 67 tests
 npm --prefix ui test
 npm run typecheck
 
@@ -158,7 +158,7 @@ The original plan kept everything in a portable `APP_ROOT\data` folder beside th
 ```
 %LOCALAPPDATA%\Sutra\
   sutra.db          SQLite in WAL mode (projects, tasks, settings, analytics)
-  models\           GGUF weights (Qwen3-4B, whisper models, optional vision model)
+  models\           GGUF weights (Sutra AI Core, whisper models, optional vision model)
   quarantine\       soft-deleted files, purged after 7 days
   macros\           saved 1-click workflows
   bin\              tools the setup wizard downloads (llama.cpp, MinGit, whisper.cpp)
@@ -175,31 +175,31 @@ Sutra finds llama.cpp, whisper.cpp and MinGit in either the data folder's `bin\`
 
 ---
 
-## 9. Linking the local model (Qwen3-4B)
+## 9. Sutra AI Core, the local model
 
-On first launch the **setup wizard** checks WebView2, the VC++ runtime, Git, llama.cpp and the model, and installs what is missing. For the model it offers:
+On first launch (and whenever a required part is missing) Sutra shows a minimal screen with its logo and two buttons, **Install Dependencies** and **Quit**. Install Dependencies downloads, checks and places everything Sutra AI needs (section 17). The app only ever calls the model **Sutra AI**:
 
-| Preset | File | Size | Suggested for |
+| Profile in Settings | File saved as | Size | Suggested for |
 |---|---|---|---|
-| Qwen3-4B Q3_K_M (from unsloth/Qwen3-4B-GGUF) | `Qwen3-4B-Q3_K_M.gguf` | 2.0 GB | Lite profile |
-| Qwen3-4B Q4_K_M (default) | `Qwen3-4B-Q4_K_M.gguf` | 2.4 GB | Balanced, and Performance under 8 GB VRAM |
-| Qwen3-4B Q5_K_M | `Qwen3-4B-Q5_K_M.gguf` | 2.8 GB | Performance with 8 GB+ VRAM |
+| Sutra AI (Lite) | `sutra-ai-q3_k_m.gguf` | 2.0 GB | 8 GB laptops |
+| Sutra AI (Balanced), the default | `sutra-ai-q4_k_m.gguf` | 2.4 GB | 16 GB RAM, and High Quality under 8 GB VRAM |
+| Sutra AI (High Quality) | `sutra-ai-q5_k_m.gguf` | 2.8 GB | a graphics card with 8 GB+ VRAM |
 
-The **Voice and AI files** step of the wizard picks the right one for your profile (section 16). Turn on **Skip Local LLM (Use Cloud Guider AI Only)** there to leave the model out completely.
+With a manifest, the file named in it (normally `sutra-ai-q4_k_m.gguf`) is used. Without one, Sutra falls back to the built-in download links in `engine/core/bootstrap.py` (`BUILTIN_MODELS`). Files downloaded by older builds under their old names are renamed to these on the next start. Turn on **Skip Sutra AI Core** in **Settings → Sutra AI Engine** to leave the model out completely.
 
-Downloads resume after an interruption and are checked against the SHA-256 that Hugging Face publishes.
+Downloads resume after an interruption and are checked against SHA-256.
 
 Three ways to link a model:
 
-1. **Preset**: pick it in the wizard and press Install.
-2. **Custom GGUF** (for example your own fine-tune): paste its `https://` link and, if you have it, its SHA-256 in the wizard. To get back to the wizard later, open **Settings → Local Watchdog AI → Verify and repair**.
-3. **A file you already have**: copy it into `%LOCALAPPDATA%\Sutra\models\` under the same file name that the chosen link ends with (for the default, `Qwen3-4B-Q4_K_M.gguf`). The wizard then shows the model as installed and skips the download.
+1. **Install Dependencies** on the first-run screen, or **Settings → Dependencies & Storage → Re-install**.
+2. **Custom GGUF** (for example your own fine-tune): **Settings → Dependencies & Storage → Advanced setup** opens the older setup wizard, where you can paste an `https://` link and its SHA-256.
+3. **A file you already have**: copy it into `%LOCALAPPDATA%\Sutra\models\` as `sutra-ai-q4_k_m.gguf` (or the name for your profile). Sutra then shows it as installed and skips the download.
 
 How Sutra runs it:
 
 - llama-server is **never started at launch** and never kept loaded while idle. It starts when a job needs the local model and stops after 20 s (Lite), 45 s (Balanced) or 60 s (Performance) without a job, which frees RAM and VRAM.
-- The **Resource Governor** picks the profile from your RAM and dedicated VRAM (**Settings → Performance** can override it): Lite runs Q3_K_M with a 2048 context and a q8_0 KV cache on the CPU; Balanced runs Q4_K_M with 3072; Performance runs Q4/Q5 with 4096, `-ngl 99` and flash attention. Threads are physical cores minus 2, and llama-server runs at below-normal priority. When free RAM drops under 1.5 GB, Sutra skips the local model and sends the request to your cloud Guider.
-- **Mode A** (deep planning and structuring) lets Qwen3 think, then answers. **Mode B** (fast routing and checks) asks for one JSON object with at most a short thought.
+- The **Resource Governor** picks the profile from your RAM and dedicated VRAM (**Settings → Sutra AI Engine → Active model profile** can override it): Lite runs Q3_K_M with a 2048 context and a q8_0 KV cache on the CPU; Balanced runs Q4_K_M with 3072; Performance runs Q4/Q5 with 4096, `-ngl 99` and flash attention. Threads are physical cores minus 2, and llama-server runs at below-normal priority. When free RAM drops under 1.5 GB, Sutra skips the local model and sends the request to your cloud Guider.
+- **Mode A** (deep planning and structuring) lets Sutra AI Core think, then answers. **Mode B** (fast routing and checks) asks for one JSON object with at most a short thought.
 - An optional **local vision model** for offline OCR of handwriting and charts: put a vision GGUF and its `mmproj` file in `models\` and type their file names in **Settings → Documents and OCR**. llama-server is then started with `--mmproj`, only for the pages that need it.
 
 Once the `.gguf` is present the core works fully offline. Cloud models are optional, are added in **Settings → Worker models**, and only ever receive text after secrets and personal data have been masked.
@@ -211,7 +211,7 @@ Once the `.gguf` is present the core works fully offline. Cloud models are optio
 The 3-stage pipeline (`engine\tools\ocr_pipeline.py`):
 
 1. **Local OCR, no model.** PDF pages with real text are read by PyMuPDF. Scanned pages and images are read by **Windows OCR** (built into Windows 10/11) or **RapidOCR** on ONNX Runtime (CPU). Pages that read poorly are flagged.
-2. **Structuring, local.** Qwen3-4B (Mode A) turns the text into Markdown, JSON, CSV or Excel, or repairs noisy OCR.
+2. **Structuring, local.** Sutra AI Core (Mode A) turns the text into Markdown, JSON, CSV or Excel, or repairs noisy OCR.
 3. **Vision, only for flagged pages.** A cloud vision model gets the page with secrets and personal data blacked out, or, with **offline only** on, the local vision model from section 9.
 
 Windows OCR uses the OCR language packs installed in Windows. To add one (here Hindi), in an **administrator** PowerShell:
@@ -292,7 +292,7 @@ The window title is **Sutra**, the tray tooltip is **Sutra — Local AI Orchestr
 
 ## 16. Aurora HUD, connectors and voice files
 
-**First run.** The setup wizard now has a **Voice and AI files** step. It lists whisper, the voice model, Piper and its two default voices, and Qwen3-4B for your profile, with the total download size. Downloads resume after an interruption and are checked against SHA-256. Piper's Windows build comes from the archived `rhasspy/piper` releases, the last that ship `piper_windows_amd64.zip`.
+**First run.** The setup wizard now has a **Voice and AI files** step. It lists whisper, the voice model, Piper and its two default voices, and Sutra AI Core for your profile, with the total download size. Downloads resume after an interruption and are checked against SHA-256. Piper's Windows build comes from the archived `rhasspy/piper` releases, the last that ship `piper_windows_amd64.zip`.
 
 **Using the HUD.**
 
@@ -326,6 +326,50 @@ Add contacts in **Settings → Contacts** (by hand or from a `.vcf` export).
 **Automatic** (the default) uses your `hey_sutra.onnx` when it is installed and usable, and the built-in "Hey Sutra" until then. **Sensitivity** moves the score threshold; raise it if Sutra misses you, lower it if it wakes by mistake. To train your own model, use openWakeWord's automatic training notebook with the phrase "hey sutra" and export the ONNX file.
 
 **Not built yet.** Echo from other apps' audio is not cancelled: the microphone uses WebView2's own echo cancellation, and a new `Alt+Space` stops Sutra's own reply.
+
+---
+
+## 17. Install Dependencies and the manifest.json
+
+**Where to put the link.** Paste the Google Drive link to your `manifest.json` into `engine/core/app_config.py`:
+
+```python
+MANIFEST_URL = "https://drive.google.com/file/d/<file id>/view?usp=sharing"
+```
+
+Share the file as **Anyone with the link**. A normal share link is fine; Sutra turns it into a direct download. You can also set the environment variable `SUTRA_MANIFEST_URL`, which wins over the file. While `MANIFEST_URL` is empty, Install Dependencies uses the built-in download links instead and nothing breaks.
+
+**The manifest.** Version 1, a list of files. Each one names its kind, the file name to save, an `https://` link (Drive links work), its SHA-256 and, optionally, its size in bytes:
+
+```json
+{
+  "version": 1,
+  "files": [
+    {"kind": "llm", "name": "sutra-ai-q4_k_m.gguf", "url": "https://drive.google.com/file/d/.../view", "sha256": "…", "size": 2497276416},
+    {"kind": "stt_model", "name": "ggml-small-q5_1.bin", "url": "…", "sha256": "…"},
+    {"kind": "tts_runtime", "name": "piper_windows_amd64.zip", "url": "…", "sha256": "…"},
+    {"kind": "tts_voice", "name": "hi_IN-pratham-medium.onnx", "url": "…", "sha256": "…"},
+    {"kind": "tts_voice", "name": "hi_IN-pratham-medium.onnx.json", "url": "…", "sha256": "…"},
+    {"kind": "tts_voice", "name": "en_US-ryan-medium.onnx", "url": "…", "sha256": "…"},
+    {"kind": "tts_voice", "name": "en_US-ryan-medium.onnx.json", "url": "…", "sha256": "…"},
+    {"kind": "wake", "name": "hey_jarvis.onnx", "url": "…", "sha256": "…"},
+    {"kind": "wake", "name": "melspectrogram.onnx", "url": "…", "sha256": "…"},
+    {"kind": "wake", "name": "embedding_model.onnx", "url": "…", "sha256": "…"}
+  ]
+}
+```
+
+| kind | Goes to (under the data folder) | Allowed files | Unzipped |
+|---|---|---|---|
+| `llm` | `models\` | `.gguf` (at most one) | no |
+| `llm_runtime` | `bin\llama\` | `.zip` | yes |
+| `stt_runtime` | `bin\whisper\` | `.zip` | yes |
+| `stt_model` | `models\whisper\` | `.bin` | no |
+| `tts_runtime` | `bin\piper\` | `.zip`, `.tar.gz` | yes |
+| `tts_voice` | `models\piper\` | `.onnx`, `.onnx.json` | no |
+| `wake` | `models\wakeword\` | `.onnx` | no |
+
+Every file is checked against its SHA-256 before it is used, archives are unpacked safely and then deleted, and a second run only downloads what is missing or damaged. **Settings → Dependencies & Storage** shows each component, where it is stored and its size, and has **Re-verify** (re-hash everything) and **Re-install** (repair anything damaged).
 
 ---
 

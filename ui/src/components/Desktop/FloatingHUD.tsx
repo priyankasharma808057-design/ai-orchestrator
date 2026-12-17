@@ -131,7 +131,7 @@ export function FloatingHUD() {
           onDoubleClick={() => void desktop.showMain()}
           title="Drag to move. Double-click to open Sutra."
           className={cx(
-            "flex max-w-full items-center gap-2 rounded-full border border-line-strong bg-[#121316]/92 py-1.5 pl-3 shadow-[0_8px_30px_rgb(0_0_0/0.45)] backdrop-blur-xl",
+            "flex max-w-full items-center gap-2 rounded-full border border-line bg-[#121316]/92 py-1.5 pl-3 shadow-[0_8px_30px_rgb(0_0_0/0.45)] backdrop-blur-xl",
             approval ? "pr-1.5" : "pr-3.5",
             phase === "idle" && "opacity-60",
           )}
@@ -155,7 +155,7 @@ export function FloatingHUD() {
           title="Drag to move. Double-click to open Sutra."
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: phase === "idle" ? 0.7 : 1, y: 0 }}
-        className="w-full cursor-grab rounded-2xl border border-line-strong bg-[#121316]/92 p-3 shadow-[0_12px_40px_rgb(0_0_0/0.5)] backdrop-blur-xl"
+        className="w-full cursor-grab rounded-2xl border border-line bg-[#121316]/92 p-3 shadow-[0_12px_40px_rgb(0_0_0/0.5)] backdrop-blur-xl overflow-hidden"
       >
         <div className="flex items-center gap-3">
           <ThreadMark phase={phase} />

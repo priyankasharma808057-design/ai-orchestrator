@@ -59,7 +59,7 @@ function Section({ s, onRevert, reverting, reverted }: { s: ReportSection; onRev
       return (
         <div className="space-y-1.5">
           {s.items.map((m, i) => (
-            <div key={m.id ?? i} className="rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2">
+            <div key={m.id ?? i} className="rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2 overflow-hidden">
               <div className="flex items-center gap-1.5 text-[11.5px]">
                 <Mail className="size-3 text-faint" />
                 <span className={cx("min-w-0 flex-1 truncate", m.unread && "font-semibold")}>{m.from}</span>
@@ -75,7 +75,7 @@ function Section({ s, onRevert, reverting, reverted }: { s: ReportSection; onRev
       return (
         <div className="space-y-1.5">
           {s.items.map((e, i) => (
-            <div key={i} className="flex items-start gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2 text-[12px]">
+            <div key={i} className="flex items-start gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2 text-[12px] overflow-hidden">
               <CalendarDays className="mt-0.5 size-3.5 text-faint" />
               <div className="min-w-0">
                 <div className="truncate">{e.summary || "Untitled event"}</div>
@@ -127,7 +127,7 @@ function Section({ s, onRevert, reverting, reverted }: { s: ReportSection; onRev
       return (
         <ol className="space-y-1.5">
           {s.items.map((c, i) => (
-            <li key={c.url} className="rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2">
+            <li key={c.url} className="rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2 overflow-hidden">
               <div className="flex items-center gap-1.5 text-[12px]">
                 <span className="font-mono text-[10.5px] text-faint">[{i + 1}]</span>
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
@@ -209,7 +209,7 @@ export function ReportCard({
   };
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#0d0e11]/90 p-3 shadow-[0_18px_50px_-12px_rgba(0,0,0,0.7)] backdrop-blur-xl" role="region" aria-label="Report">
+    <div className="rounded-2xl border border-white/[0.08] bg-[#0d0e11]/90 p-3 shadow-[0_18px_50px_-12px_rgba(0,0,0,0.7)] backdrop-blur-xl overflow-hidden" role="region" aria-label="Report">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

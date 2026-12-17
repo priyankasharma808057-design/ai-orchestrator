@@ -54,7 +54,8 @@ export function speechGate(levelAt: () => number, waitMs: number | null, now: ()
  * a 2 s Send/Cancel pill before anything is sent, and opens a hover-board report when work ends.
  */
 export function AuroraHUD() {
-  const { client, subscribe } = useEngine();
+  const { client, settings, subscribe } = useEngine();
+  const micId = settings?.mic_device_id || undefined;
   const api = useMemo(() => auroraApi(client), [client]);
   // In the browser preview (?window=aurora) there is no hotkey, so the pill is simply shown.
   const [visible, setVisible] = useState(!inTauri);
@@ -137,7 +138,7 @@ export function AuroraHUD() {
       const token = ++listenToken.current;
       let r: Recording;
       try {
-        r = await startRecording();
+        r = await startRecording(micId);
       } catch (e) {
         setError(e instanceof Error ? e.message : "The microphone is not available.");
         setTyping(true);
@@ -189,7 +190,7 @@ export function AuroraHUD() {
         return;
       }
     },
-    [api, client, hide, stopMic],
+    [api, client, hide, micId, stopMic],
   );
 
   const runActions = useCallback(
@@ -452,7 +453,7 @@ export function AuroraHUD() {
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="rounded-xl border border-[#FF6B6B]/40 bg-[#FF6B6B]/14 px-3 py-2 text-[12.5px] font-medium text-[#FFB3B3] backdrop-blur-xl"
+              className="rounded-xl border border-[#FF6B6B]/40 bg-[#FF6B6B]/14 px-3 py-2 text-[12.5px] font-medium text-[#FFB3B3] backdrop-blur-xl overflow-hidden"
               role="alert"
             >
               {payload.banner}
@@ -461,7 +462,7 @@ export function AuroraHUD() {
         </AnimatePresence>
 
         {payload?.chips && payload.chips.length > 0 && payload.state === "choose" && (
-          <div className="flex flex-col gap-1 rounded-2xl border border-white/10 bg-[#0b0c0f]/88 p-1.5 backdrop-blur-xl" role="listbox" aria-label="Choose one">
+          <div className="flex flex-col gap-1 rounded-2xl border border-white/[0.08] bg-[#0b0c0f]/88 p-1.5 backdrop-blur-xl overflow-hidden" role="listbox" aria-label="Choose one">
             {payload.chips.map((c) => (
               <button
                 key={c.id}
@@ -481,7 +482,7 @@ export function AuroraHUD() {
         )}
 
         {payload?.pill && pillLeft !== null && (
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b0c0f]/90 backdrop-blur-xl" aria-label="Send or cancel">
+          <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0b0c0f]/90 backdrop-blur-xl" aria-label="Send or cancel">
             <div className="flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1 truncate text-[12.5px] text-fg/90" title={payload.pill.preview}>
                 "{payload.pill.preview}"
@@ -502,7 +503,7 @@ export function AuroraHUD() {
 
         {typing && (
           <form
-            className="flex items-center gap-2 rounded-2xl border border-white/10 bg-[#0b0c0f]/90 px-3 py-1.5 backdrop-blur-xl"
+            className="flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#0b0c0f]/90 px-3 py-1.5 backdrop-blur-xl overflow-hidden"
             onSubmit={(e) => {
               e.preventDefault();
               const t = draft.trim();

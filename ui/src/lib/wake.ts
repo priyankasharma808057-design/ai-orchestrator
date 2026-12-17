@@ -4,7 +4,7 @@
  * {"type":"wake"} when it hears the phrase. Audio never leaves this PC and nothing is recorded.
  */
 import type { EngineClient } from "./api";
-import { resample, TARGET_RATE } from "./voice";
+import { micConstraints, resample, TARGET_RATE } from "./voice";
 
 export type WakeEvent =
   | { type: "wake.ready"; engine: string }
@@ -37,11 +37,9 @@ export interface WakeCallbacks {
 }
 
 /** Opens the microphone and the wake socket. Throws when the microphone is unavailable. */
-export async function startWakeListener(client: EngineClient, cb: WakeCallbacks): Promise<WakeHandle> {
+export async function startWakeListener(client: EngineClient, cb: WakeCallbacks, deviceId?: string): Promise<WakeHandle> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This window has no microphone access.");
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
+  const stream = await navigator.mediaDevices.getUserMedia(micConstraints(deviceId));
   let ctx: AudioContext;
   try {
     ctx = new AudioContext({ sampleRate: TARGET_RATE });

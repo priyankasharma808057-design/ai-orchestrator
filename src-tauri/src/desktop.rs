@@ -394,6 +394,12 @@ pub(crate) fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     }
 }
 
+/// The first-run screen's Quit button: closes every window and stops the engine (same as the tray's Quit).
+#[tauri::command]
+pub fn desktop_quit(app: AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 pub fn desktop_show_main(app: AppHandle) {
     show_main(&app);

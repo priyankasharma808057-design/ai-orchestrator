@@ -7,14 +7,14 @@ that is the number that changes.
 
 Profiles (Settings > Performance can override the automatic pick):
 
-| profile     | when                                   | Qwen3-4B | ctx  | KV cache | GPU        | voice model        | unload |
+| profile     | when                                   | Sutra AI | ctx  | KV cache | GPU        | voice model        | unload |
 |-------------|----------------------------------------|----------|------|----------|------------|--------------------|--------|
 | lite        | < 10 GB RAM, or no dedicated GPU       | Q3_K_M   | 2048 | q8_0     | CPU        | whisper base-q5_1  | 20 s   |
 | balanced    | 10-16 GB RAM, or < 4 GB VRAM           | Q4_K_M   | 3072 | f16      | fits VRAM  | whisper small-q5_1 | 45 s   |
 | performance | 16+ GB RAM and 6+ GB VRAM              | Q4/Q5    | 4096 | f16      | -ngl 99 -fa| whisper small-q5_1 | 60 s   |
 
 Low-RAM bypass: in Lite, or whenever free RAM is under 1.5 GB, the command router
-does not load Qwen at all and goes straight to Tier 0 (deterministic) or Tier 2
+does not load Sutra AI Core at all and goes straight to Tier 0 (deterministic) or Tier 2
 (the cloud Guider), so a busy laptop never starts paging.
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ GB = 1024
 @dataclass(frozen=True)
 class Profile:
     name: str
-    quant: str                 # Qwen3-4B quantization to download and run
+    quant: str                 # Sutra AI Core quantization to download and run
     ctx_size: int
     cache_type: str | None     # -ctk/-ctv value, None = llama.cpp default (f16)
     gpu_layers: int | None     # None = size from free VRAM, 99 = offload everything
@@ -120,16 +120,16 @@ class Governor:
         return build(auto_name, machine, why)
 
     def local_llm_allowed(self, hw: hardware.Hardware | None = None) -> tuple[bool, str]:
-        """Tier 1 may load Qwen only outside Lite, with 1.5 GB of RAM free, and when not skipped."""
+        """Tier 1 may load Sutra AI Core only outside Lite, with 1.5 GB of RAM free, and when not skipped."""
         s = self._settings()
         if s.get("skip_local_llm"):
             return False, "Local AI is turned off (cloud Guider only)"
         hw = hw or self._hw_scan()
         prof = self.profile(hw)
         if prof.name == "lite":
-            return False, "Lite profile: Sutra skips the local model to keep this PC responsive"
+            return False, "Lite profile: Sutra skips Sutra AI Core to keep this PC responsive"
         if hw.available_ram_mb < LOW_RAM_BYPASS_MB:
-            return False, f"Only {hw.available_ram_mb} MB of RAM is free, so the local model stays unloaded"
+            return False, f"Only {hw.available_ram_mb} MB of RAM is free, so Sutra AI Core stays unloaded"
         return True, "ok"
 
     def status(self) -> dict[str, Any]:

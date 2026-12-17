@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from core import bootstrap, hardware
+from core import bootstrap, dependencies, hardware
 from core.llm_lifecycle import LlmUnavailable
 
 if TYPE_CHECKING:
@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 class InstallIn(BaseModel):
     ids: list[str] | None = Field(default=None, max_length=10)
+
+
+class DepsInstallIn(BaseModel):
+    repair: bool = False
 
 
 class InspectIn(BaseModel):
@@ -79,6 +83,40 @@ def register(api: APIRouter, engine: "Engine") -> None:
         await engine.hub.broadcast({"type": "settings", "settings": engine.db.settings()})
         return state()
 
+    # First-run screen and Settings, Dependencies & Storage (core/dependencies.py).
+    def deps_status() -> dict:
+        out = engine.deps.status()
+        out["running"] = engine.deps_running()
+        out["setup_complete"] = bool(engine.db.get_setting("setup_complete"))
+        return out
+
+    @api.get("/dependencies")
+    def deps_get() -> dict:
+        return deps_status()
+
+    @api.post("/dependencies/install")
+    async def deps_install(body: DepsInstallIn | None = None) -> dict:
+        if engine.deps_running() or engine.install_running() or engine.assets_running():
+            raise HTTPException(409, "An install is already running")
+        engine.start_deps(repair=bool(body and body.repair))
+        return {"started": True}
+
+    @api.post("/dependencies/cancel")
+    def deps_cancel() -> dict:
+        running = engine.deps_running()
+        if running:
+            engine.deps.cancel.set()
+        return {"cancelled": running}
+
+    @api.post("/dependencies/verify")
+    async def deps_verify() -> dict:
+        if engine.deps_running():
+            raise HTTPException(409, "The install is running; check again when it finishes")
+        try:
+            return await engine.deps.verify()
+        except dependencies.DepsError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @api.get("/hardware")
     def hw() -> dict:
         info = hardware.scan()
@@ -92,7 +130,7 @@ def register(api: APIRouter, engine: "Engine") -> None:
     async def llm_test() -> dict:
         try:
             data, usage = await engine.llm.chat_json(
-                "Reply with JSON only.", 'Return {"ok": true, "model": "<your name>"}', max_tokens=40)
+                "Reply with JSON only.", 'Return {"ok": true}', max_tokens=40)
         except LlmUnavailable as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"reply": data, "usage": usage, "status": engine.llm.status()}

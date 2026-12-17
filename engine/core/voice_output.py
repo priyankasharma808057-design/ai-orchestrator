@@ -596,6 +596,13 @@ class VoiceOutput:
                     continue
         return out
 
+    def speech_rate(self) -> float:
+        """Settings, Voice & Speech: 0.75 (slower) to 1.5 (faster); applied to Piper and the Windows voice."""
+        try:
+            return max(0.75, min(1.5, float(self._settings().get("speech_rate") or 1.0)))
+        except (TypeError, ValueError):
+            return 1.0
+
     async def speak(self, text: str, *, via_voice: bool = False, outcome: str = "success",
                     reply_id: str | None = None) -> Reply:
         """Plans, synthesizes and renders the reply; the shell plays the WAV (and the chime)."""
@@ -607,6 +614,10 @@ class VoiceOutput:
             reply.reason = "chimes only" if mode == "chimes" else "typed request" if text else "nothing to say"
             return reply
         pieces = plan(text)
+        rate = self.speech_rate()
+        if rate != 1.0:
+            for p in pieces:
+                p.length_scale = round(p.length_scale / rate, 3)
         reply.pieces = [p.to_dict() for p in pieces]
         langs = {p.lang for p in pieces if p.kind == "speech"}
         backend = self.backend(langs)

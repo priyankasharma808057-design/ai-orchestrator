@@ -106,10 +106,10 @@ def plan_launch(model: Path, port: int, hw: hardware.Hardware, settings: dict[st
         *(["--flash-attn", profile.flash_attn] if profile else []),
         *(["--cache-type-k", profile.cache_type, "--cache-type-v", profile.cache_type]
           if profile and profile.cache_type else []),
-        # Keep Qwen3's <think> block in the reply text; split_think() separates it.
+        # Keep the model's <think> block in the reply text; split_think() separates it.
         "--reasoning-format", "none",
         *(extra_args or []),
-        "--jinja",  # use the model's own chat template (Qwen3 needs it); flag last, it takes no value
+        "--jinja",  # use the model's own chat template (Sutra AI Core needs it); flag last, it takes no value
     ]
     return LaunchPlan(args=args, threads=threads, ctx_size=ctx, gpu_layers=gpu_layers, model=model.name)
 
@@ -139,7 +139,7 @@ class LlmLifecycle:
         command_prefix: list[str] | None = None,   # tests run a fake server through python
         hw_scan: Callable[[], hardware.Hardware] = hardware.scan,
         extra_args: Callable[[], list[str]] | None = None,   # e.g. --mmproj for a local vision model
-        label: str = "Watchdog model",
+        label: str = "Sutra AI Core",
         profile: Callable[[], Any] | None = None,            # core.governor.Governor.profile
     ):
         self._server_path = server_path
@@ -170,15 +170,15 @@ class LlmLifecycle:
     @property
     def base_url(self) -> str:
         if not self.running or self._port is None:
-            raise LlmUnavailable("The local model is not running")
+            raise LlmUnavailable(f"{self.label} is not running")
         return f"http://127.0.0.1:{self._port}"
 
     def available(self) -> tuple[bool, str]:
         if not self._server_path():
-            return False, "llama-server is not installed (run Setup)"
+            return False, "Sutra AI Engine is not installed yet (Install Dependencies)"
         model = self._model_path()
         if not model or not model.is_file():
-            return False, f"The {self.label} has not been downloaded (run Setup)"
+            return False, f"{self.label} is not downloaded yet (Install Dependencies)"
         return True, "ready"
 
     def status(self) -> dict:
@@ -247,7 +247,7 @@ class LlmLifecycle:
         server = self._server_path()
         model = self._model_path()
         if not server:
-            raise LlmUnavailable("llama-server is not installed. Open Setup and install the local model server.")
+            raise LlmUnavailable("Sutra AI Engine is not installed. Open Settings, Dependencies & Storage, and install it.")
         if not model or not model.is_file():
             raise LlmUnavailable(f"The {self.label} is missing. Open Setup to download it.")
         port = _free_port()
@@ -345,16 +345,30 @@ class LlmLifecycle:
             thinking = "\n".join(t for t in (message.get("reasoning_content") or "", thinking) if t)
             return thinking, answer, usage
 
+    def answer_temperature(self) -> float:
+        """Settings, Sutra AI Engine: temperature for free-text answers (JSON turns stay at 0)."""
+        try:
+            return max(0.0, min(1.2, float(self._settings().get("llm_temperature", 0.2))))
+        except (TypeError, ValueError):
+            return 0.2
+
+    def style_note(self) -> str:
+        """Settings, Sutra AI Engine: response style, added to the system prompt of free-text answers."""
+        style = self._settings().get("response_style") or "balanced"
+        return {"concise": "\n\nKeep the answer short: the result first, no more than a few lines.",
+                "detailed": "\n\nGive a thorough answer: explain each step and note trade-offs."}.get(style, "")
+
     async def chat_json(self, system: str, user: str, *, max_tokens: int = 256,
                         temperature: float = 0.0) -> tuple[dict, dict]:
         """Mode B style turn: optional micro-thinking, then one JSON object. Returns (parsed_json, usage).
-        No JSON grammar is forced, because it would stop Qwen3 from writing its <think> block."""
+        No JSON grammar is forced, because it would stop the model from writing its <think> block."""
         _thinking, answer, usage = await self.chat_text(system, user, max_tokens=max_tokens, temperature=temperature)
         return extract_json(answer), usage
 
     async def reason(self, request: str, *, max_tokens: int = 1536) -> dict:
         """Mode A: deep planning or structuring. Returns {thinking, sections, answer, usage}."""
-        thinking, answer, usage = await self.chat_text(MODE_A_SYSTEM, request, max_tokens=max_tokens, temperature=0.2)
+        thinking, answer, usage = await self.chat_text(MODE_A_SYSTEM + self.style_note(), request,
+                                                       max_tokens=max_tokens, temperature=self.answer_temperature())
         return {"thinking": thinking, "sections": think_sections(thinking), "answer": answer, "usage": usage}
 
 

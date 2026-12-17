@@ -210,3 +210,12 @@ def test_gain_taper_resample_and_trim():
     assert len(vo.resample(s, 11025, 22050)) == 200
     trimmed = vo.trim_silence([0] * 1000 + [5000] * 10 + [0] * 1000, 22050)
     assert 10 < len(trimmed) < 700
+
+
+def test_speech_rate_setting_scales_every_spoken_piece(tmp_path):
+    normal = asyncio.run(output(tmp_path / "a", {"voice_reply_mode": "always"}).speak("All done. Next step is ready."))
+    fast = asyncio.run(output(tmp_path / "b", {"voice_reply_mode": "always", "speech_rate": 1.25})
+                       .speak("All done. Next step is ready."))
+    base = [p["length_scale"] for p in normal.pieces if p["kind"] == "speech"]
+    quick = [p["length_scale"] for p in fast.pieces if p["kind"] == "speech"]
+    assert base and quick == [round(b / 1.25, 3) for b in base]

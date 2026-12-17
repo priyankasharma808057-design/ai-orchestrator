@@ -71,7 +71,7 @@ export function buildTree(focus: FocusTask): { nodes: Node<AgentData>[]; edges: 
       id: "watchdog",
       type: "agent",
       position: { x: 0, y: 96 },
-      data: { title: "Local Watchdog", sub: "Qwen3-4B on this PC", kind: "watchdog", state: anyRunning ? "busy" : steps.length && states.every((s) => s === "completed") ? "done" : "idle" },
+      data: { title: "Sutra AI Watchdog", sub: "Sutra AI Core on this PC", kind: "watchdog", state: anyRunning ? "busy" : steps.length && states.every((s) => s === "completed") ? "done" : "idle" },
     },
   ];
   const edges: Edge[] = [{ id: "g-w", source: "guide", target: "watchdog", animated: planning || anyRunning, style: { stroke: "rgb(255 255 255 / 0.25)" } }];

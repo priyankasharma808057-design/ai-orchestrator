@@ -19,6 +19,7 @@ export function WakeListener() {
   const on = Boolean(settings?.wake_word);
   const engine = settings?.wake_engine;
   const sensitivity = settings?.wake_sensitivity;
+  const micId = settings?.mic_device_id || undefined;
 
   // A new model, new feature files or a new voice model all mean a fresh detector.
   useEffect(() => {
@@ -52,7 +53,7 @@ export function WakeListener() {
             handle = null;
             if (!cancelled && !off) retry = setTimeout(() => void connect(), RETRY_MS);
           },
-        });
+        }, micId);
         if (cancelled) handle.stop();
       } catch {
         // No microphone or permission refused: try again later rather than nag.
@@ -65,7 +66,7 @@ export function WakeListener() {
       clearTimeout(retry);
       handle?.stop();
     };
-  }, [client, on, engine, sensitivity, generation]);
+  }, [client, on, engine, sensitivity, micId, generation]);
 
   return null;
 }

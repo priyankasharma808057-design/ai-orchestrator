@@ -85,6 +85,7 @@ fn main() {
             engine_info,
             hw_profile,
             desktop::desktop_show_main,
+            desktop::desktop_quit,
             desktop::desktop_show_quickbar,
             desktop::desktop_set_hud_visible,
             desktop::desktop_set_hotkey,

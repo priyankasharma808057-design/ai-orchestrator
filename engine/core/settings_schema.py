@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from core.bootstrap import DEFAULT_LLM_URL
 
 
 class SettingError(ValueError):
@@ -67,6 +66,27 @@ def _url(v: Any) -> str:
     if not isinstance(v, str) or not re.match(r"^https?://[^\s]+$", v.strip()) or len(v) > 2000:
         raise SettingError("must be an http or https link")
     return v.strip()
+
+
+def _url_or_blank(v: Any) -> str:
+    """A model link, or "" for the built-in Sutra AI Core."""
+    if v in ("", None):
+        return ""
+    return _url(v)
+
+
+def _accent(v: Any) -> str:
+    if not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v.strip()):
+        raise SettingError("must be a colour like #e2a84b")
+    return v.strip().lower()
+
+
+def _device(v: Any) -> str:
+    if v in ("", None):
+        return ""
+    if not isinstance(v, str) or len(v) > 300 or any(ord(c) < 32 for c in v):
+        raise SettingError("must be a device id from this PC")
+    return v
 
 
 def _sha(v: Any) -> str:
@@ -132,7 +152,7 @@ def _prices(v: Any) -> dict:
 SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "ask_before_delete": (True, _bool),
     "setup_complete": (False, _bool),
-    "llm_url": (DEFAULT_LLM_URL, _url),
+    "llm_url": ("", _url_or_blank),                       # "" = built-in Sutra AI Core for the profile
     "llm_sha256": ("", _sha),
     "llama_variant": ("", _choice("", "cpu", "vulkan")),
     "llm_ctx_size": (0, _zero_or(512, 4096)),            # 0 = the hardware profile's size
@@ -149,7 +169,18 @@ SCHEMA: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     "auto_review": (True, _bool),
     "git_snapshots": (True, _bool),
     "parallel_worktrees": (True, _bool),
-    "theme": ("system", _choice("system", "dark", "light")),
+    "theme": ("dark", _choice("system", "dark", "light")),
+    # Appearance (Settings, Appearance).
+    "accent_color": ("#e2a84b", _accent),
+    "font_scale": (1.0, _float_range(0.85, 1.25)),
+    "ui_density": ("comfortable", _choice("compact", "comfortable", "spacious")),
+    "animations": ("full", _choice("full", "reduced", "off")),
+    # Sutra AI Engine: how the local model writes its free-text answers (Mode A, Model Arena).
+    "llm_temperature": (0.2, _float_range(0.0, 1.2)),
+    "response_style": ("balanced", _choice("concise", "balanced", "detailed")),
+    # Voice & Speech.
+    "speech_rate": (1.0, _float_range(0.75, 1.5)),
+    "mic_device_id": ("", _device),
     "hud_mode": ("animated", _choice("animated", "pill", "off")),
     "hud_click_through": (False, _bool),
     "quickbar_hotkey": ("Alt+Space", _hotkey),
