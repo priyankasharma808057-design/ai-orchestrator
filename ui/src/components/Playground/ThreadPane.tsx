@@ -131,7 +131,10 @@ export function ThreadPane({
   const [preview, setPreview] = useState<{ tier: Tier; reason: string } | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [entries]);
+  // Braces matter: WebView2's scrollIntoView returns a Promise, and an effect must return a cleanup function or nothing.
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [entries]);
 
   // Live permission preview while typing a terminal command (debounced, no polling).
   useEffect(() => {
